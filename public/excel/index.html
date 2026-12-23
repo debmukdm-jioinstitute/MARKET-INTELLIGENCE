@@ -59,10 +59,19 @@ footer{font-size:13px;color:var(--muted);margin-top:40px}
 </section>
 <section class="panel" data-panel="mac">
   <h3>Mac: Excel 2016 or later</h3>
+  <p><a class="btn" href="/excel/install-mac.zip" download>Download Mac installer</a></p>
   <ol>
     <li>Close Excel.</li>
-    <li>Open the Terminal app, paste this and press Return.
-<pre>mkdir -p ~/Library/Containers/com.microsoft.Excel/Data/Documents/wef &amp;&amp; curl -fsSL https://getmarketintelligence.in/excel/manifest.xml -o ~/Library/Containers/com.microsoft.Excel/Data/Documents/wef/mi-model-studio.xml</pre></li>
+    <li>Open the downloaded file, then double-click install-mac.command.</li>
+    <li>macOS blocks it the first time. Open System Settings, Privacy and Security, then choose Open Anyway.</li>
+    <li>Open Excel. Choose Insert, My Add-ins, then Model Studio.</li>
+  </ol>
+  <h3>Or paste one command, with no security warning</h3>
+  <p><button id="copy" type="button">Copy command</button></p>
+  <ol>
+    <li>Close Excel.</li>
+    <li>Open the Terminal app, paste and press Return.
+<pre id="command">mkdir -p ~/Library/Containers/com.microsoft.Excel/Data/Documents/wef &amp;&amp; curl -fsSL https://getmarketintelligence.in/excel/manifest.xml -o ~/Library/Containers/com.microsoft.Excel/Data/Documents/wef/mi-model-studio.xml</pre></li>
     <li>Open Excel. Choose Insert, My Add-ins, then Model Studio.</li>
   </ol>
   <p>To remove it, delete mi-model-studio.xml from that folder.</p>
@@ -134,6 +143,12 @@ footer{font-size:13px;color:var(--muted);margin-top:40px}
     Array.prototype.forEach.call(tabs, function (t) { t.setAttribute("aria-selected", String(t.getAttribute("data-os") === os)); });
     Array.prototype.forEach.call(document.querySelectorAll("[data-panel]"), function (p) { p.hidden = p.getAttribute("data-panel") !== os; });
   }
+  var copy = document.getElementById("copy");
+  copy.onclick = function () {
+    navigator.clipboard.writeText(document.getElementById("command").textContent).then(
+      function () { copy.textContent = "Copied"; },
+      function () { copy.textContent = "Select the command below and copy it"; });
+  };
   Array.prototype.forEach.call(tabs, function (t) { t.onclick = function () { pick(t.getAttribute("data-os")); }; });
   var ua = navigator.userAgent;
   // iPads report themselves as Macs, so touch support tells them apart.

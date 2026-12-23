@@ -361,3 +361,13 @@ describe("old Excel build", () => {
   it("is current: rebuild with node scripts/build-excel-addin.mjs", async () => expect(built).toBe(await bundle()), 60000);
   it("is plain ECMAScript 5, which Internet Explorer 11 can read", () => expect(() => parse(built, { ecmaVersion: 5 })).not.toThrow());
 });
+
+describe("Mac installer download", () => {
+  it("zips the current script, still executable", async () => {
+    const { execFileSync } = await import("node:child_process");
+    const { readFileSync } = await import("node:fs");
+    const zip = "public/excel/install-mac.zip";
+    expect(execFileSync("unzip", ["-p", zip], { encoding: "utf8" })).toBe(readFileSync("public/excel/install-mac.command", "utf8"));
+    expect(execFileSync("unzip", ["-Z", zip], { encoding: "utf8" })).toMatch(/-rwx.*install-mac\.command/);
+  });
+});
