@@ -179,3 +179,29 @@ export function parseResultsXbrl(xml: string): ParsedResults | null {
   periods.sort((a, b) => (a.end === b.end ? day(a.start) - day(b.start) : day(a.end) - day(b.end)));
   return { layout, basis, audited, periods };
 }
+
+/**
+ * Annual filings on NSE's older results endpoint (FY2019 to FY2024). Their "FourD" context holds the
+ * full year but is dated as the last quarter, so it is re-dated from the filing list before parsing.
+ * Older files report cash flow under "OneD"; it is only ever filed for the full year.
+ * Files before FY2023 use these context ids without ever declaring them, so they are declared here.
+ */
+export function parseLegacyAnnualXbrl(xml: string, from: string, to: string): ParsedResults | null {
+  const quarter = new Date(day(to) - 89 * DAY).toISOString().slice(0, 10);
+  const missing = [
+    ["OneD", `<startDate>${quarter}</startDate><endDate>${to}</endDate>`],
+    ["FourD", `<startDate>${from}</startDate><endDate>${to}</endDate>`],
+    ["OneI", `<instant>${to}</instant>`],
+  ]
+    .filter(([id]) => !new RegExp(`<(?:xbrli:)?context\\b[^>]*\\bid="${id}"`).test(xml))
+    .map(([id, period]) => `<context id="${id}"><period>${period}</period></context>`)
+    .join("");
+  const dated = (xml + missing).replace(/(<(?:xbrli:)?context\b[^>]*\bid="FourD"[\s\S]*?<\/(?:xbrli:)?context>)/, (ctx) =>
+    ctx.replace(/(startDate>)[^<]*(<)/, `$1${from}$2`).replace(/(endDate>)[^<]*(<)/, `$1${to}$2`),
+  );
+  const parsed = parseResultsXbrl(dated);
+  const annual = parsed?.periods.find((p) => p.kind === "annual" && p.end === to);
+  if (!parsed || !annual) return null;
+  annual.cf ??= parsed.periods.find((p) => p !== annual && p.cf)?.cf ?? null;
+  return { ...parsed, periods: [annual] };
+}

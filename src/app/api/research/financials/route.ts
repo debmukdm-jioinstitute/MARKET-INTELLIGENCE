@@ -6,13 +6,16 @@ import { after, NextResponse } from "next/server";
 let redisWarned = false;
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 // L6: no `revalidate` here — under force-dynamic it is dead, and the real
 // policy is the Redis SWR below (6h fresh / 3d TTL). Leaving it misled readers.
 
 const REV_TAGS = ["RevenueFromOperations", "InterestEarned", "Income"];
 
 export async function GET(req: Request) {
-  const symbol = new URL(req.url).searchParams.get("symbol")?.trim().toUpperCase() ?? "";
+  const params = new URL(req.url).searchParams;
+  const symbol = params.get("symbol")?.trim().toUpperCase() ?? "";
+  const long = params.get("history") === "long";
   if (!/^[A-Z0-9&.\-]{1,20}$/.test(symbol)) {
     return NextResponse.json({ error: "Missing or invalid symbol" }, { status: 400 });
   }
@@ -26,7 +29,7 @@ export async function GET(req: Request) {
       console.warn("[financials] Redis unavailable — NSE fan-out runs per view (in-memory cache only). Check UPSTASH_REDIS_REST_URL/TOKEN.");
     }
     const { value: payload, cache } = await cachedSWR(
-      panelCacheKey("financials", symbol),
+      panelCacheKey("financials", long ? `${symbol}:long` : symbol),
       {
         freshMs: 6 * 60 * 60_000,
         ttlSec: 3 * 24 * 60 * 60,
@@ -39,7 +42,7 @@ export async function GET(req: Request) {
           return !!rev && Object.values(rev.values).some((v) => v != null);
         },
       },
-      () => getCompanyFinancials(symbol),
+      () => getCompanyFinancials(symbol, long),
       (task) => after(task),
     );
     if (!payload) {
