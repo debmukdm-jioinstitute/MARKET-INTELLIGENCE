@@ -2,7 +2,7 @@
 import { analyze, audit, colName, colorOf, findRow, nudges, plan, steps } from "./engine.js";
 import { buildTemplates } from "./templates.js";
 import { TOOLS, parseRange, toolFor } from "./functions.js";
-import { cleanSymbol, companyModel, companySheets, fetchCompany, fetchMarket, marketSheet, screenerCompany } from "./data.js";
+import { cleanSymbol, companyModel, companySheets, fetchCompany, fetchMarket, marketSheet, screenerCompany, searchCompanies } from "./data.js";
 import { comment, explainCell, readBook } from "./explain.js";
 
 const $ = (id) => document.getElementById(id);
@@ -15,6 +15,32 @@ function el(tag, text, props = {}) {
 function show(...nodes) { $("out").replaceChildren(...nodes); }
 const say = (text, cls = "") => show(el("p", text, { className: cls }));
 const button = (text, onclick, className = "") => el("button", text, { onclick, className });
+
+function status(message, cls = "") {
+  $("status").textContent = message;
+  $("status").className = cls;
+}
+
+// Every action shows at once that it started and how it ended, and a second click waits for the first.
+let running = false;
+async function run(label, work) {
+  if (running) return;
+  running = true;
+  document.body.className = "busy";
+  if (!$("out").querySelector("input")) show();
+  status(`${label}: working...`);
+  try {
+    await work();
+    if ($("out").querySelector(".bad:not(li):not([data-note])")) status(`${label}: not completed. See the message below.`, "bad");
+    else status(`${label}: done.`);
+  } catch (e) {
+    status(`${label}: not completed.`, "bad");
+    say(e.message, "bad");
+  } finally {
+    running = false;
+    document.body.className = "";
+  }
+}
 
 // Excel 2016 without updates only has ExcelApi 1.1; newer calls are skipped there.
 const supports = (v) => window.Office?.context?.requirements?.isSetSupported("ExcelApi", v) ?? true;
@@ -68,15 +94,18 @@ async function preview() {
     const p = plan(text, model);
     if (p.kind === "error") return say(p.message, "bad");
     if (p.kind === "ask") {
-      return show(el("p", p.question), ...p.options.map((o) => button(o.label, () => { $("cmd").value = o.command; preview(); }, "choice")));
+      return show(el("p", p.question), ...p.options.map((o) => button(o.label, () => { $("cmd").value = o.command; doPreview(); }, "choice")));
     }
     const list = el("ul", "");
     list.append(...p.cells.map((c) => el("li", `${a1(c.r, c.c)}: ${typeof c.f === "number" && c.f !== 0 && Math.abs(c.f) < 1 ? `${+(c.f * 100).toFixed(4)}%` : c.f}`)));
     const note = p.overwrite ? el("p", `This replaces ${p.overwrite} filled cell${p.overwrite > 1 ? "s" : ""}.`, { className: "bad" }) : "";
+    if (note) note.setAttribute("data-note", "");
     const name = sheet.name;
-    show(el("p", p.title), list, note, button("Apply", () => write(name, p.cells), "primary"), " ", button("Cancel", () => show()));
+    show(el("p", p.title), list, note, button("Apply", () => run("Apply", () => write(name, p.cells)), "primary"), " ", button("Cancel", () => show()));
   });
 }
+
+const doPreview = () => run("Preview formulas", preview);
 
 async function check() {
   await excel(async (ctx) => {
@@ -87,7 +116,7 @@ async function check() {
     const list = el("ul", "");
     for (const issue of issues.slice(0, 30)) {
       const item = el("li", `${issue.cell}: ${issue.message} `);
-      if (issue.fix) item.append(button("Fix", () => write(name, [issue.fix])));
+      if (issue.fix) item.append(button("Fix", () => run("Fix", () => write(name, [issue.fix]))));
       list.append(item);
     }
     show(el("p", `${issues.length} problem${issues.length > 1 ? "s" : ""} found. Nothing changes until you press Fix.`), list);
@@ -110,13 +139,14 @@ async function undo() {
   });
 }
 
+let nudgeTimer;
 async function refreshNudges() {
   if (!window.Excel) return;
   try {
     await window.Excel.run(async (ctx) => {
       const { model } = await readSheet(ctx);
       $("nudge").replaceChildren(...nudges(model).map((name) => button(`Fill ${name}`, () => { $("cmd").value = `${name} `; $("cmd").focus(); })));
-      if (!$("nudge").children.length) $("nudge").append(el("span", "Nothing waiting. Try Check the sheet or Sensitivity analysis."));
+      if (!$("nudge").children.length) $("nudge").append(el("span", "No empty model lines on this sheet. Try Check the sheet, or build a template."));
     });
   } catch {
     $("nudge").replaceChildren(el("span", "Open a sheet with labelled rows, or build a template."));
@@ -142,6 +172,8 @@ async function build(kind) {
 
 /** Adds and formats the sheets. Returns the first one. */
 function writeSheets(ctx, made) {
+  if (supports("1.6")) ctx.workbook.application.suspendApiCalculationUntilNextSync();
+  if (supports("1.9")) ctx.workbook.application.suspendScreenUpdatingUntilNextSync();
   const sheets = ctx.workbook.worksheets;
   const added = made.map((t) => ({ t, sheet: sheets.add(t.name) }));
   for (const { t, sheet } of added) {
@@ -190,9 +222,33 @@ const symbolInput = () => {
   return symbol;
 };
 
+// Listed-company dropdown under the symbol box. A plain list, because Excel's webviews do not all show <datalist>.
+let searchTimer;
+function suggest() {
+  const query = $("symbol").value.trim();
+  const list = $("matches");
+  clearTimeout(searchTimer);
+  list.replaceChildren();
+  if (query.length < 2) return;
+  searchTimer = setTimeout(async () => {
+    let hits;
+    try {
+      hits = await searchCompanies(query);
+    } catch (e) {
+      hits = e.message;
+    }
+    if (query !== $("symbol").value.trim()) return; // the user has typed on
+    if (typeof hits === "string") return list.replaceChildren(el("p", hits, { className: "bad" }));
+    if (!hits.length) return list.replaceChildren(el("p", "No listed company found."));
+    list.replaceChildren(...hits.map((s) => button(`${s.name} (${s.symbol})`, () => { $("symbol").value = s.symbol; list.replaceChildren(); }, "choice")));
+  }, 300);
+}
+
 async function loadCompany() {
   const symbol = symbolInput();
   if (!symbol) return;
+  const listed = [...$("matches").querySelectorAll("button")];
+  if (listed.length && !listed.some((b) => b.textContent.endsWith(`(${symbol})`))) return say("Pick a company from the list under the box first.", "bad");
   say(`Getting ${symbol} from Market Intelligence. This can take a minute.`);
   let company;
   try {
@@ -326,7 +382,7 @@ function sensitivityForm() {
     field("sOut", "Result to watch (cell or line name)", "B16 or Value per share"),
     field("sA", "First input cell", "B3"),
     field("sB", "Second input cell (optional)", "B4"),
-    button("Run", runSensitivity, "primary"),
+    button("Run", () => run("Sensitivity analysis", runSensitivity), "primary"),
     el("p", "The complete model pack also has live sensitivity grids on its Sensitivities sheet."),
   );
 }
@@ -404,7 +460,7 @@ async function analyse() {
     const notes = comment(await loadBook(ctx));
     const list = el("ul", "");
     for (const n of notes) list.append(el("li", `${n.section}: ${n.text}`, { className: n.level === "warn" ? "bad" : "" }));
-    show(el("p", "Model commentary"), list, button("Write to a new sheet", () => writeReport(notes), "primary"));
+    show(el("p", "Model commentary"), list, button("Write to a new sheet", () => run("Write commentary", () => writeReport(notes)), "primary"));
   });
 }
 
@@ -454,7 +510,7 @@ function toolForm(id) {
     wrap.append(el("input", "", { id: `f_${key}`, placeholder: `Example: ${example}`, style: "width:100%;min-height:36px" }));
     return wrap;
   });
-  show(el("p", tool.label), ...inputs, button(tool.run ? "Apply" : "Preview formulas", () => runTool(tool), "primary"));
+  show(el("p", tool.label), ...inputs, button(tool.run ? "Apply" : "Preview formulas", () => run(tool.label, () => runTool(tool)), "primary"));
 }
 
 async function runTool(tool) {
@@ -485,7 +541,8 @@ async function runTool(tool) {
     if (cells.length > 12) list.append(el("li", `and ${cells.length - 12} more`));
     const filled = cells.filter((c) => at(model.grid.formulas, c.r, c.c) !== "").length;
     const note = filled ? el("p", `This replaces ${filled} filled cell${filled > 1 ? "s" : ""}.`, { className: "bad" }) : "";
-    show(el("p", tool.label), list, note, button("Apply", () => write(name, cells), "primary"), " ", button("Cancel", () => show()));
+    if (note) note.setAttribute("data-note", "");
+    show(el("p", tool.label), list, note, button("Apply", () => run("Apply", () => write(name, cells)), "primary"), " ", button("Cancel", () => show()));
   });
 }
 
@@ -497,21 +554,25 @@ $("tool").onchange = () => {
   else if (id) toolForm(id);
 };
 
-document.querySelectorAll("[data-build]").forEach((b) => { b.onclick = () => build(b.dataset.build); });
-document.querySelectorAll("#examples button").forEach((b) => { b.onclick = () => { $("cmd").value = b.textContent; preview(); }; });
-$("preview").onclick = preview;
-$("check").onclick = check;
-$("undo").onclick = undo;
+document.querySelectorAll("[data-build]").forEach((b) => { b.onclick = () => run(b.textContent, () => build(b.dataset.build)); });
+document.querySelectorAll("#examples button").forEach((b) => { b.onclick = () => { $("cmd").value = b.textContent; doPreview(); }; });
+$("preview").onclick = doPreview;
+$("check").onclick = () => run("Check the sheet", check);
+$("undo").onclick = () => run("Undo last change", undo);
 $("sens").onclick = sensitivityForm;
-$("analyse").onclick = analyse;
-$("colour").onclick = applyColours;
-$("explain").onclick = explain;
-$("load").onclick = loadCompany;
-$("screener").onclick = loadScreener;
-$("refresh").onclick = refreshData;
-$("cmd").onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); preview(); } };
+$("analyse").onclick = () => run("Analyse whole model", analyse);
+$("colour").onclick = () => run("Apply colour standard", applyColours);
+$("explain").onclick = () => run("Explain selected cell", explain);
+$("load").onclick = () => run("Build company model", loadCompany);
+$("symbol").oninput = suggest;
+$("screener").onclick = () => run("Screener export", loadScreener);
+$("refresh").onclick = () => run("Refresh price and macro data", refreshData);
+$("cmd").onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); doPreview(); } };
 
 window.Office?.onReady(() => {
   refreshNudges();
-  window.Office.context.document?.addHandlerAsync?.(window.Office.EventType.DocumentSelectionChanged, refreshNudges);
+  window.Office.context.document?.addHandlerAsync?.(window.Office.EventType.DocumentSelectionChanged, () => {
+    clearTimeout(nudgeTimer);
+    nudgeTimer = setTimeout(() => { if (!running) refreshNudges(); }, 800);
+  });
 });

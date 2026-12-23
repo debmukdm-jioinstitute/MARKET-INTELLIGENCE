@@ -1,4 +1,4 @@
-// Company and macro data from getmarketintelligence.in, shaped into data sheets and links for the model. Only the share symbol is sent.
+// Company and macro data from getmarketintelligence.in, shaped into data sheets and links for the model. Only the search text and share symbol are sent.
 
 const UNIT = "Rupees crore unless stated";
 
@@ -28,6 +28,9 @@ const getJson = (url) => new Promise((resolve, reject) => {
   xhr.onerror = xhr.ontimeout = () => reject(new Error("Could not reach Market Intelligence. Check your connection."));
   xhr.send();
 });
+
+export const searchCompanies = (query) => getJson(`/api/search/unified?q=${encodeURIComponent(query)}`)
+  .then((body) => (body.symbols ?? []).filter((s) => s.market === "IN"));
 
 export const fetchMarket = (symbol) => Promise.all([
   getJson(`/api/feeds/quotes/${encodeURIComponent(symbol)}`).catch(() => null),
