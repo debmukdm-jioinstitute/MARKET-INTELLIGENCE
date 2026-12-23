@@ -10,6 +10,7 @@ const nextConfig: NextConfig = {
   staticPageGenerationTimeout: 120,
   async rewrites() {
     return [
+      { source: "/excel", destination: "/excel/index.html" }, // add-in download page
       ...worldMonitorApiRewrites(),
       ...worldMonitorStaticRewrites(WORLDMONITOR_UPSTREAM),
       {

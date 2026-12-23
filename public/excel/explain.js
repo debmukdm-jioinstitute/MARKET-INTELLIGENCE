@@ -28,6 +28,8 @@ export function readBook(sheets) {
 }
 
 function find(book, key) {
+  // The same label can appear on several sheets: keep the one with the longest history and forecast.
+  let best = null;
   for (const want of NAMES[key]) {
     for (const { name, model } of book) {
       for (const row of model.rows) {
@@ -37,9 +39,10 @@ function find(book, key) {
         const periods = model.periods.map((c) => ({ v: values[c - model.col0], year: String(model.grid.values.map((x) => x[c - model.col0]).find((x) => /(19|20)\d{2}|^fy/i.test(String(x))) ?? "") })).filter((p) => typeof p.v === "number");
         const first = values.slice(label + 1).find((v) => typeof v === "number");
         if (first === undefined) continue;
-        return { sheet: name, label: row.name, series: periods, value: first };
+        if (!best || periods.length > best.series.length) best = { sheet: name, label: row.name, series: periods, value: first };
       }
     }
+    if (best) return best;
   }
   return null;
 }

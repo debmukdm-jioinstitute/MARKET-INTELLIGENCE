@@ -211,5 +211,15 @@ export function audit(model) {
   return issues;
 }
 
+/** Banking font colour standard: blue input, black same sheet, green other sheet, red other workbook or error. null = leave alone. */
+export function colorOf(formula, value) {
+  if (typeof value === "string" && value.startsWith("#")) return "#FF0000";
+  if (typeof formula === "number") return "#0000FF";
+  if (!isFormula(formula)) return null;
+  const code = formula.replace(/"[^"]*"/g, ""); // text inside quotes is not a reference
+  if (/\[[^\]]+\][^!]*!/.test(code)) return "#FF0000";
+  return code.includes("!") ? "#008000" : "#000000";
+}
+
 /** Test values for an on-sheet sensitivity: absolute steps for rates, proportional steps otherwise. */
 export const steps = (base) => (Math.abs(base) < 1 ? [-0.02, -0.01, 0, 0.01, 0.02].map((d) => +(base + d).toFixed(6)) : [0.8, 0.9, 1, 1.1, 1.2].map((k) => +(base * k).toFixed(6)));

@@ -38,9 +38,10 @@ footer{margin-top:20px;font-size:11px;color:var(--muted)}
 
 <h2>Build a linked template</h2>
 <div class="row">
-  <button data-build="dcf">Full valuation model</button>
+  <button class="primary" data-build="full">Complete model pack</button>
+  <button data-build="dcf">Discounted cash flow</button>
+  <button data-build="lbo">Leveraged buyout</button>
   <button data-build="three">Three statements</button>
-  <button data-build="wacc">Cost of capital (WACC)</button>
 </div>
 
 <h2><label for="cmd">Say what you want, for the open sheet</label></h2>
@@ -55,7 +56,10 @@ footer{margin-top:20px;font-size:11px;color:var(--muted)}
 <div class="row">
   <button class="primary" id="analyse">Analyse whole model</button>
   <button id="explain">Explain selected cell</button>
+  <button id="colour">Apply colour standard</button>
 </div>
+<h2><label for="tool">Excel functions and tools</label></h2>
+<select id="tool" style="width:100%;min-height:36px;margin-bottom:6px"><option value="">Choose one</option></select>
 <div id="out" aria-live="polite"></div>
 
 <h2>Suggested next steps</h2>

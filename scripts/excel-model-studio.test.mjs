@@ -2,44 +2,67 @@ import { readFileSync } from "node:fs";
 import { parse } from "acorn";
 import { describe, expect, it } from "vitest";
 import { bundle, OUTPUT } from "./build-excel-addin.mjs";
-import { analyze, audit, colName, nudges, plan } from "../public/excel/engine.js";
+import { analyze, audit, colName, colorOf, nudges, plan } from "../public/excel/engine.js";
 import { buildTemplates } from "../public/excel/templates.js";
+import { TOOLS, literal, parseRange, toolFor } from "../public/excel/functions.js";
 import { comment, explainCell, readBook } from "../public/excel/explain.js";
 
 // Minimal evaluator for the formulas the templates emit.
 function book(sheets) {
   const byName = Object.fromEntries(sheets.map((s) => [s.name, s.rows.map((r) => r.cells)]));
   const memo = new Map();
-  const get = (sheet, ref) => {
-    const id = `${sheet}!${ref}`;
-    if (memo.has(id)) return memo.get(id);
-    const [, col, row] = ref.match(/^([A-Z])(\d+)$/);
+  const get = (sheet, col, row) => {
+    const id = `${sheet}!${col}${row}`;
+    if (memo.has(id)) {
+      if (memo.get(id) === "busy") throw new Error(`circular reference at ${id}`);
+      return memo.get(id);
+    }
+    if (!byName[sheet]) throw new Error(`no sheet ${sheet}`);
+    memo.set(id, "busy");
     const raw = byName[sheet][row - 1]?.[col.charCodeAt(0) - 65] ?? "";
     const value = typeof raw === "string" && raw.startsWith("=") ? run(sheet, raw.slice(1)) : raw === "" ? 0 : raw;
     memo.set(id, value);
     return value;
   };
-  const range = (sheet, a, b) => {
+  const range = (sheet, c1, r1, c2, r2) => {
     const out = [];
-    for (let c = a.charCodeAt(0); c <= b.charCodeAt(0); c++) for (let r = +a.slice(1); r <= +b.slice(1); r++) out.push(get(sheet, String.fromCharCode(c) + r));
+    for (let c = c1.charCodeAt(0); c <= c2.charCodeAt(0); c++) for (let r = r1; r <= r2; r++) out.push(get(sheet, String.fromCharCode(c), r));
     return out;
   };
   const fns = {
     SUM: (...a) => a.flat().reduce((x, y) => x + y, 0),
-    MAX: Math.max, MIN: Math.min, ROUND: (x, d) => +x.toFixed(d),
+    MAX: (...a) => Math.max(...a.flat()), MIN: (...a) => Math.min(...a.flat()), ROUND: (x, d) => +x.toFixed(d),
     IF: (c, a, b) => (c ? a : b),
     NPV: (rate, flows) => flows.reduce((s, v, i) => s + v / (1 + rate) ** (i + 1), 0),
   };
   function run(sheet, f) {
     const js = f
       .replace(/(\d+(?:\.\d+)?)%/g, "($1/100)")
-      .replace(/(?:'([^']+)'!)?\$?([A-Z])\$?(\d+)(?::\$?([A-Z])\$?(\d+))?(?![A-Za-z(])/g, (_, s, c, r, c2, r2) =>
-        c2 ? `range(${JSON.stringify(s ?? sheet)},"${c}${r}","${c2}${r2}")` : `get(${JSON.stringify(s ?? sheet)},"${c}${r}")`)
-      .replace(/\^/g, "**");
+      .replace(/(?:'([^']+)'!)?\$?\b([A-Z])\$?(\d+)(?::\$?([A-Z])\$?(\d+))?(?![A-Za-z(])/g, (_, s, c, r, c2, r2) => {
+        const on = JSON.stringify(s ?? sheet);
+        return c2 ? `range(${on},"${c}",${r},"${c2}",${r2})` : `get(${on},"${c}",${r})`;
+      })
+      .replace(/\^/g, "**")
+      .replace(/--/g, "- -");
     return new Function("get", "range", ...Object.keys(fns), `return ${js}`)(get, range, ...Object.values(fns));
   }
-  return get;
+  return (sheet, ref) => get(sheet, ref.match(/^[A-Z]/)[0], +ref.slice(1));
 }
+/** Computed grid of every sheet, as Excel would report it. */
+function computed(sheets) {
+  const get = book(sheets);
+  return sheets.map((s) => {
+    const width = Math.max(2, ...s.rows.map((r) => r.cells.length));
+    const formulas = s.rows.map((r) => Array.from({ length: width }, (_, c) => r.cells[c] ?? ""));
+    const values = formulas.map((row, r) => row.map((f, c) => (typeof f === "string" && f.startsWith("=") ? get(s.name, colName(c) + (r + 1)) : f)));
+    return { name: s.name, formulas, values };
+  });
+}
+const rowOf = (sheet, label) => {
+  const i = sheet.rows.findIndex((r) => r.cells[0] === label);
+  if (i < 0) throw new Error(`no row ${label} on ${sheet.name}`);
+  return i + 1;
+};
 
 const gridOf = (values, formulas = values) => ({ values, formulas, formulasR1C1: formulas, row0: 0, col0: 0 });
 const model = () => analyze(gridOf([
@@ -88,46 +111,84 @@ describe("audit", () => {
   });
 });
 
-describe("templates", () => {
-  const sheets = buildTemplates("dcf", ["WACC"]);
-  const [three, waccSheet, val] = sheets;
-  const get = book(sheets);
-  it("never reuses an existing sheet name", () => expect(waccSheet.name).toBe("WACC 2"));
-  it("balances in every year", () => {
-    for (const c of ["B", "C", "D", "E", "F", "G"]) expect(get(three.name, `${c}${three.rowOf.chk}`)).toBe(0);
+describe("model pack", () => {
+  let cache;
+  const pack = () => {
+    if (!cache) {
+      const sheets = buildTemplates("full", ["WACC"]);
+      const get = book(sheets);
+      const by = Object.fromEntries(sheets.map((s) => [s.name, s]));
+      cache = { sheets, get, by, at: (sheet, label, col = "B") => get(sheet, col + rowOf(by[sheet], label)) };
+    }
+    return cache;
+  };
+
+  it("has every requested tab and never reuses a name", () => {
+    expect(pack().sheets.map((s) => s.name)).toEqual(["Cover", "Executive Summary", "Assumptions", "Historicals", "Revenue Schedule", "Cost Schedule", "Three Statements", "Working Capital", "PPE Schedule", "UFCF", "WACC 2", "DCF", "Sensitivities", "Sources and Uses", "PPA", "Debt Schedule", "Returns"]);
   });
-  it("calculates cost of capital", () => {
+  it("every formula in every pack calculates without circularity", () => {
+    for (const kind of ["three", "dcf", "lbo", "full"]) {
+      for (const s of computed(buildTemplates(kind))) {
+        for (const v of s.values.flat()) if (typeof v === "number") expect(Number.isFinite(v)).toBe(true);
+      }
+    }
+  });
+  it("balances in every year", () => {
+    for (const c of ["B", "C", "D", "E", "F", "G", "H", "I"]) expect(pack().at("Three Statements", "Balance check", c)).toBeCloseTo(0, 8);
+  });
+  it("calculates cost of capital with debt taken from the balance sheet", () => {
     const expected = (1500 / 1800) * (0.07 + 1.1 * 0.06) + (300 / 1800) * 0.09 * 0.75;
-    expect(get(waccSheet.name, "B13")).toBeCloseTo(expected, 10);
+    expect(pack().at("WACC 2", "Weighted average cost of capital")).toBeCloseTo(expected, 10);
   });
   it("sensitivity centre equals the value per share", () => {
-    expect(get(val.name, "B16")).toBeGreaterThan(0);
-    expect(get(val.name, "D21")).toBeCloseTo(get(val.name, "B16"), 8);
-    expect(get(val.name, "D19")).toBeGreaterThan(get(val.name, "D23"));
+    const { by, get, at } = pack();
+    const top = by.Sensitivities.rows.findIndex((r) => r.style === "gridTop") + 1;
+    expect(get("Sensitivities", `D${top + 3}`)).toBeCloseTo(at("DCF", "Value per share"), 8);
   });
-  it("has no clean-sheet audit issues", () => {
-    const values = three.rows.map((r) => Array.from({ length: 7 }, (_, c) => (r.cells[c] === undefined ? "" : r.style === "header" || c === 0 || r.cells[c] === "" ? r.cells[c] : get(three.name, colName(c) + (three.rows.indexOf(r) + 1)))));
-    expect(audit(analyze(gridOf(values))).length).toBe(0);
+  it("funds the buyout exactly and allocates the whole price", () => {
+    const { at } = pack();
+    expect(at("Sources and Uses", "Sources less uses")).toBe(0);
+    expect(at("PPA", "Goodwill") + at("PPA", "Fair value of net assets")).toBeCloseTo(at("PPA", "Equity purchase price"), 8);
+  });
+  it("repays debt, keeps minimum cash and reports returns", () => {
+    const { by, get, at } = pack();
+    for (const c of ["E", "F", "G", "H", "I"]) {
+      expect(at("Debt Schedule", "Funding shortfall below minimum cash", c)).toBeCloseTo(0, 8);
+      expect(at("Debt Schedule", "Cash balance after debt service", c)).toBeGreaterThanOrEqual(50 - 1e-9);
+      expect(at("Debt Schedule", "Senior debt closing", c)).toBeLessThan(at("Debt Schedule", "Senior debt opening", c));
+    }
+    const moic = at("Returns", "Money multiple");
+    expect(moic).toBeGreaterThan(1);
+    expect(at("Returns", "Internal rate of return")).toBeCloseTo(moic ** 0.2 - 1, 10);
+    const top = by.Returns.rows.findIndex((r) => r.style === "gridTop") + 1;
+    expect(get("Returns", `D${top + 3}`)).toBeCloseTo(at("Returns", "Internal rate of return"), 10);
+  });
+  it("is clean under its own audit", () => {
+    for (const s of computed(pack().sheets)) expect(audit(analyze(gridOf(s.values, s.formulas))), s.name).toEqual([]);
   });
 });
 
-// Standard valuation cases: same linked template, different assumptions.
+describe("colour standard", () => {
+  it("follows the banking convention", () => {
+    expect([colorOf(5), colorOf("=A1*2"), colorOf("='WACC'!B2"), colorOf("=[Book.xlsx]Sheet1!A1"), colorOf("=1/0", "#DIV/0!"), colorOf("Label")])
+      .toEqual(["#0000FF", "#000000", "#008000", "#FF0000", "#FF0000", null]);
+  });
+});
+
+// Standard valuation cases: same linked pack, different assumptions.
 function valuation(inputs = {}) {
   const sheets = buildTemplates("dcf");
-  const [three, , val] = sheets;
+  const set = (sheet, label, v, from, to) => {
+    const s = sheets.find((x) => x.name === sheet);
+    const cells = s.rows[rowOf(s, label) - 1].cells;
+    cells.fill(v, from, to ?? cells.length);
+  };
+  const drivers = { rateOfGrowth: "Sales volume growth", cogsPct: "Cost of goods sold as share of revenue", capexPct: "Capital expenditure as share of revenue" };
   for (const [key, v] of Object.entries(inputs)) {
-    if (key === "g") val.rows[2].cells[1] = v;
-    else if (key === "rev0") three.rows[three.rowOf.rev - 1].cells[1] = v;
-    else if (key === "rateOfGrowth") three.rows[three.rowOf.g - 1].cells.fill(v, 2);
-    else three.rows[three.rowOf[key] - 1].cells.fill(v, 2);
+    if (key === "g") set("DCF", "Terminal growth rate", v, 1, 2);
+    else set("Assumptions", drivers[key], v, 4);
   }
-  const get = book(sheets);
-  return readBook(sheets.map((s) => {
-    const width = Math.max(...s.rows.map((r) => r.cells.length));
-    const formulas = s.rows.map((r) => Array.from({ length: width }, (_, c) => r.cells[c] ?? ""));
-    const values = formulas.map((row, r) => row.map((f, c) => (typeof f === "string" && f.startsWith("=") ? get(s.name, colName(c) + (r + 1)) : f)));
-    return { name: s.name, grid: gridOf(values, formulas) };
-  }));
+  return readBook(computed(sheets).map((s) => ({ name: s.name, grid: gridOf(s.values, s.formulas) })));
 }
 const warnings = (inputs) => comment(valuation(inputs)).filter((c) => c.level === "warn").map((c) => c.text).join(" | ");
 const everything = (inputs) => comment(valuation(inputs)).map((c) => c.text).join(" | ");
@@ -152,9 +213,49 @@ describe("commentary on standard valuation cases", () => {
   });
   it("explains a cell in words", () => {
     const b = valuation();
-    const row = b[0].model.rows.find((r) => r.name === "Revenue").r;
-    expect(explainCell(b, "Three Statement", row, 2)).toMatch(/^Revenue \(FY2027F\) = \[Revenue \(FY2026A\)\] × \(1 \+ \[Revenue growth \(FY2027F\)\]\)/);
-    expect(explainCell(b, "Valuation", 4, 1)).toMatch(/\[Three Statement: Debt \(FY2026A\)\]/);
+    const rowIn = (sheet, name) => b.find((x) => x.name === sheet).model.rows.find((r) => r.name === name).r;
+    expect(explainCell(b, "Revenue Schedule", rowIn("Revenue Schedule", "Units sold"), 4)).toMatch(/^Units sold \(FY2027F\) = \[Units sold \(FY2026A\)\] × \(1 \+ \[Assumptions: Sales volume growth \(FY2027F\)\]\)/);
+    expect(explainCell(b, "DCF", rowIn("DCF", "Net debt"), 1)).toMatch(/\[Three Statements: Debt \(FY2026A\)\]/);
+  });
+});
+
+describe("guided Excel tools", () => {
+  const run = (id, values, extra) => TOOLS.find((t) => t.id === id).build(values, extra).cells;
+  const first = (id, values, extra) => run(id, values, extra)[0].f;
+
+  it("writes each function, locking lookup tables when filled down", () => {
+    expect(run("if", { test: "B2", op: ">", value: "100", yes: "High", no: "Low", into: "C2:C3" }).map((c) => c.f)).toEqual(['=IF(B2>100,"High","Low")', '=IF(B3>100,"High","Low")']);
+    expect(first("sumif", { where: "A2:A9", match: "North", sum: "B2:B9", into: "D2" })).toBe('=SUMIF($A$2:$A$9,"North",$B$2:$B$9)');
+    expect(first("sumifs", { sum: "C2:C9", where1: "A2:A9", match1: "North", where2: "B2:B9", match2: ">100", into: "E2" })).toBe('=SUMIFS($C$2:$C$9,$A$2:$A$9,"North",$B$2:$B$9,">100")');
+    expect(first("vlookup", { key: "A2", table: "F2:H9", col: "2", into: "B2" })).toBe("=VLOOKUP(A2,$F$2:$H$9,2,FALSE)");
+    expect(first("hlookup", { key: "A2", table: "B1:F4", row: "3", into: "B9" })).toBe("=HLOOKUP(A2,$B$1:$F$4,3,FALSE)");
+    expect(first("choose", { pick: "B1", options: "B3, B4", into: "B9" })).toBe("=CHOOSE($B$1,B3,B4)");
+    expect(first("join", { parts: "A2, B2", sep: "space", into: "C2" })).toBe('=A2&" "&B2');
+  });
+  it("uses INDEX and MATCH where XLOOKUP does not exist", () => {
+    const v = { key: "A2", find: "F2:F9", give: "H2:H9", missing: "None", into: "B2" };
+    expect(first("xlookup", v)).toBe('=XLOOKUP(A2,$F$2:$F$9,$H$2:$H$9,"None")');
+    expect(first("xlookup", v, { xlookup: false })).toBe('=IFERROR(INDEX($H$2:$H$9,MATCH(A2,$F$2:$F$9,0)),"None")');
+  });
+  it("transposes with live links, fills down and protects formulas", () => {
+    expect(run("transpose", { from: "A1:B1", into: "A3" })).toEqual([{ r: 2, c: 0, f: "=A1" }, { r: 3, c: 0, f: "=B1" }]);
+    expect(run("fill", { cells: "D2:D4" }, { r1c1At: () => "=RC[-1]*2" }).map((c) => [c.r, c.r1c1])).toEqual([[2, "=RC[-1]*2"], [3, "=RC[-1]*2"]]);
+    expect(first("iferror", { cells: "D2", other: "0" }, { formulaAt: () => "=A2/B2" })).toBe("=IFERROR(A2/B2,0)");
+  });
+  it("rejects bad input instead of writing a broken formula", () => {
+    expect(() => parseRange("hello")).toThrow();
+    expect(() => parseRange("A1:Z9999")).toThrow(/too large/);
+    expect(() => run("vlookup", { key: "A2", table: "F2:H9", col: "9", into: "B2" })).toThrow(/outside/);
+    expect(() => run("transpose", { from: "A1:B2", into: "B2" })).toThrow(/overwrite/);
+    expect(literal('say "hi"')).toBe('"say ""hi"""');
+  });
+  it("opens a tool from a sentence without hijacking modelling instructions", () => {
+    expect(toolFor("vlookup").id).toBe("vlookup");
+    expect(toolFor("sum ifs by region").id).toBe("sumifs");
+    expect(toolFor("make a data table").id).toBe("datatable");
+    expect(toolFor("add data bars").id).toBe("databars");
+    expect(toolFor("revenue grows 10%")).toBeNull();
+    expect(toolFor("gross profit = revenue - cost of goods sold")).toBeNull();
   });
 });
 

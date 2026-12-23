@@ -1,6 +1,7 @@
 // Excel glue for the task pane. All decisions live in engine.js and templates.js.
-import { analyze, audit, colName, findRow, nudges, plan, steps } from "./engine.js";
+import { analyze, audit, colName, colorOf, findRow, nudges, plan, steps } from "./engine.js";
 import { buildTemplates } from "./templates.js";
+import { TOOLS, parseRange, toolFor } from "./functions.js";
 import { comment, explainCell, readBook } from "./explain.js";
 
 const $ = (id) => document.getElementById(id);
@@ -59,6 +60,8 @@ async function write(sheetName, cells) {
 async function preview() {
   const text = $("cmd").value.trim();
   if (!text) return say("Type a sentence first, for example: revenue grows 10%.");
+  const tool = toolFor(text);
+  if (tool) return tool.id === "datatable" ? sensitivityForm() : toolForm(tool.id);
   await excel(async (ctx) => {
     const { sheet, model } = await readSheet(ctx);
     const p = plan(text, model);
@@ -95,6 +98,11 @@ async function undo() {
   if (!last) return say("Nothing to undo in this session.");
   await excel(async (ctx) => {
     const sheet = ctx.workbook.worksheets.getItem(last.sheet);
+    if (last.revert) {
+      last.revert(sheet);
+      await ctx.sync();
+      return say(`Undone on ${last.sheet}.`);
+    }
     for (const { r, c, f } of last.cells) sheet.getRange(a1(r, c)).formulas = [[f]];
     await ctx.sync();
     say(`Restored ${last.cells.length} cell${last.cells.length > 1 ? "s" : ""} on ${last.sheet}.`);
@@ -114,8 +122,8 @@ async function refreshNudges() {
   }
 }
 
-const NUMBER = "#,##0.00;(#,##0.00)";
-const FILL = { header: "#1A73E8", section: "#E8F0FE", gridTop: "#E8F0FE" };
+const FORMATS = { percent: "0.0%", multiple: '0.00"x"', number: "#,##0.00;(#,##0.00)" };
+const FILL = { header: "#1F3864", section: "#D9E1F2", total: "#DDEBF7", gridTop: "#DDEBF7", key: "#FFF2CC" };
 
 async function build(kind) {
   await excel(async (ctx) => {
@@ -125,27 +133,66 @@ async function build(kind) {
     const made = buildTemplates(kind, sheets.items.map((s) => s.name));
     const added = made.map((t) => ({ t, sheet: sheets.add(t.name) }));
     for (const { t, sheet } of added) {
-      const width = Math.max(...t.rows.map((r) => r.cells.length));
+      const width = Math.max(2, ...t.rows.map((r) => r.cells.length));
+      const at = (col, row) => sheet.getRange(`${colName(col)}${row}`);
+      const all = sheet.getRange(`A1:${colName(width - 1)}${t.rows.length}`);
+      all.formulas = t.rows.map((r) => Array.from({ length: width }, (_, c) => r.cells[c] ?? ""));
+      all.format.font.name = "Google Sans";
       t.rows.forEach((row, i) => {
-        const range = sheet.getRange(`A${i + 1}:${colName(width - 1)}${i + 1}`);
-        range.formulas = [Array.from({ length: width }, (_, c) => row.cells[c] ?? "")];
-        range.format.font.name = "Google Sans";
-        if (FILL[row.style]) range.format.fill.color = FILL[row.style];
-        if (row.style === "header") range.format.font.color = "#FFFFFF";
-        if (["header", "section", "total", "gridTop"].includes(row.style)) range.format.font.bold = true;
-        if (row.cells.length < 2 || row.style === "header") return;
-        const values = sheet.getRange(`B${i + 1}:${colName(width - 1)}${i + 1}`);
-        values.numberFormat = [Array(width - 1).fill(row.format === "percent" ? "0.0%" : NUMBER)];
-        if (row.style === "input") values.format.font.color = "#174EA6";
+        const line = sheet.getRange(`A${i + 1}:${colName(width - 1)}${i + 1}`);
+        if (row.style === "header") {
+          line.format.fill.color = FILL.header;
+          line.format.font.color = "#FFFFFF";
+          line.format.font.bold = true;
+          return;
+        }
+        if (["section", "total", "gridTop"].includes(row.style)) {
+          line.format.fill.color = FILL[row.style];
+          line.format.font.bold = true;
+        }
+        if (row.legend) {
+          if (row.legend.color) at(0, i + 1).format.font.color = row.legend.color;
+          if (row.legend.fill) at(0, i + 1).format.fill.color = row.legend.fill;
+        }
+        if (row.style === "text" || row.style === "section") return;
+        if (row.labelFormat) at(0, i + 1).numberFormat = [[FORMATS[row.labelFormat]]];
+        row.cells.forEach((cell, c) => {
+          if (c === 0 && row.style !== "gridRow") return;
+          const color = colorOf(cell);
+          if (!color) return;
+          const target = at(c, i + 1);
+          target.format.font.color = color;
+          target.numberFormat = [[FORMATS[row.format] ?? FORMATS.number]];
+          if (row.style === "key") target.format.fill.color = FILL.key;
+        });
       });
-      setWidth(sheet.getRange("A:A"), 300);
-      setWidth(sheet.getRange(`B:${colName(width - 1)}`), 80);
+      setWidth(sheet.getRange("A:A"), t.name.startsWith("Cover") ? 160 : 290);
+      setWidth(sheet.getRange(`B:${colName(width - 1)}`), t.name.startsWith("Cover") ? 320 : 85);
     }
-    added.at(-1).sheet.activate();
+    added[0].sheet.activate();
     await ctx.sync();
-    say(`Added ${made.map((t) => t.name).join(", ")}. Blue numbers are inputs: change them and everything updates.`);
+    say(`Added ${made.length} sheets. Blue numbers are inputs, yellow cells are the key assumptions.`);
   });
   await refreshNudges();
+}
+
+// Recolour any existing sheet to the font colour standard. Fills and values are left as they are.
+async function applyColours() {
+  await excel(async (ctx) => {
+    const sheet = ctx.workbook.worksheets.getActiveWorksheet();
+    const used = usedRange(sheet);
+    used.load("values,formulas,rowIndex,columnIndex");
+    await ctx.sync();
+    let count = 0;
+    used.formulas.forEach((row, i) => row.forEach((f, j) => {
+      const color = colorOf(f, used.values[i][j]);
+      if (!color) return;
+      sheet.getRange(a1(used.rowIndex + i, used.columnIndex + j)).format.font.color = color;
+      count++;
+    }));
+    await ctx.sync();
+    say(`Coloured ${count} cells: blue inputs, black same sheet formulas, green links to other sheets, red outside links and errors.`);
+  });
 }
 
 // Sensitivity for any sheet: flex one or two typed inputs, read the output, restore, report on a new sheet.
@@ -278,6 +325,53 @@ async function explain() {
   });
 }
 
+// Guided Excel tools: a few boxes, then the same preview and apply as plain English.
+function toolForm(id) {
+  const tool = TOOLS.find((t) => t.id === id);
+  if (!tool) return show();
+  const inputs = tool.fields.map(([key, label, example]) => {
+    const wrap = el("p", label);
+    wrap.append(el("input", "", { id: `f_${key}`, placeholder: `Example: ${example}`, style: "width:100%;min-height:36px" }));
+    return wrap;
+  });
+  show(el("p", tool.label), ...inputs, button(tool.run ? "Apply" : "Preview formulas", () => runTool(tool), "primary"));
+}
+
+async function runTool(tool) {
+  const values = {};
+  for (const [key] of tool.fields) values[key] = $(`f_${key}`).value;
+  if (tool.fields.some(([key]) => key !== "sep" && !values[key].trim())) return say("Fill in every box first.", "bad");
+  if (tool.need && !supports(tool.need)) return say(`${tool.label} needs a newer version of Excel than this one. Microsoft 365 has it.`, "bad");
+  await excel(async (ctx) => {
+    const { sheet, model } = await readSheet(ctx);
+    const name = sheet.name;
+    const at = (grid, r, c) => grid[r - model.row0]?.[c - model.col0] ?? "";
+    if (tool.run) {
+      tool.check(values);
+      let before;
+      if (tool.restores) {
+        const box = parseRange(values[tool.restores]);
+        before = [];
+        for (let i = 0; i < box.rows; i++) for (let j = 0; j < box.cols; j++) before.push({ r: box.r + i, c: box.c + j, f: at(model.grid.formulas, box.r + i, box.c + j) });
+      }
+      const revert = tool.run(sheet, values);
+      await ctx.sync();
+      history.push(before ? { sheet: name, cells: before } : { sheet: name, revert });
+      return say(`${tool.label} applied on ${name}. Undo last change reverses it.`);
+    }
+    const { cells } = tool.build(values, { xlookup: supports("1.11"), formulaAt: (r, c) => at(model.grid.formulas, r, c), r1c1At: (r, c) => at(model.grid.formulasR1C1, r, c) });
+    const list = el("ul", "");
+    list.append(...cells.slice(0, 12).map((c) => el("li", `${a1(c.r, c.c)}: ${c.f ?? "copy of the first cell"}`)));
+    if (cells.length > 12) list.append(el("li", `and ${cells.length - 12} more`));
+    const filled = cells.filter((c) => at(model.grid.formulas, c.r, c.c) !== "").length;
+    const note = filled ? el("p", `This replaces ${filled} filled cell${filled > 1 ? "s" : ""}.`, { className: "bad" }) : "";
+    show(el("p", tool.label), list, note, button("Apply", () => write(name, cells), "primary"), " ", button("Cancel", () => show()));
+  });
+}
+
+for (const t of [...TOOLS, { id: "datatable", label: "Data table (sensitivity)" }]) $("tool").append(el("option", t.label, { value: t.id }));
+$("tool").onchange = () => ($("tool").value === "datatable" ? sensitivityForm() : toolForm($("tool").value));
+
 document.querySelectorAll("[data-build]").forEach((b) => { b.onclick = () => build(b.dataset.build); });
 document.querySelectorAll("#examples button").forEach((b) => { b.onclick = () => { $("cmd").value = b.textContent; preview(); }; });
 $("preview").onclick = preview;
@@ -285,6 +379,7 @@ $("check").onclick = check;
 $("undo").onclick = undo;
 $("sens").onclick = sensitivityForm;
 $("analyse").onclick = analyse;
+$("colour").onclick = applyColours;
 $("explain").onclick = explain;
 $("cmd").onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); preview(); } };
 
