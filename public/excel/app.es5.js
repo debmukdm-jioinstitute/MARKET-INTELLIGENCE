@@ -13837,7 +13837,7 @@ var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
         return ({ quote: quote, macro: macro });
     }); };
     var fetchCompany = function (symbol) { return Promise.all([
-        getJson("/api/research/financials?symbol=".concat(encodeURIComponent(symbol))),
+        getJson("/api/research/financials?symbol=".concat(encodeURIComponent(symbol), "&history=long")),
         fetchMarket(symbol)
     ]).then(function (_q) {
         var _r = __read(_q, 2), fin = _r[0], market = _r[1];
@@ -14154,18 +14154,22 @@ var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
         feed.push(note("Companies do not report units, so units equals revenue and the price for each unit is 1."));
         feed.push(note("Other income and exceptional items are left out, so model profit differs from reported profit."));
         feed.push({ cells: ["Starting assumptions from the latest year"], style: "section" });
-        var all = fin.annuals.map(function (y) { return yearFigures(get, y); });
-        var long = all.length > 3;
+        var every = fin.annuals.map(function (y) { return yearFigures(get, y); });
+        var full = fin.annuals.filter(function (y) { return get("bs", "Assets", y) || fin.layout === "bank"; });
+        var rows = full.length ? full : fin.annuals;
+        var all = rows.map(function (y) { return yearFigures(get, y); });
         var average = function (fn) {
-            var picked = long ? all.map(function (_, i) { return i; }).slice(1) : [all.length - 1];
+            var picked = all.length > 3 ? all.map(function (_, i) { return i; }).slice(1) : [all.length - 1];
             return round(picked.reduce(function (sum, i) {
                 var _a3;
-                return sum + fn(all[i], (_a3 = all[i - 1]) != null ? _a3 : all[i], fin.annuals[i]);
+                return sum + fn(all[i], (_a3 = all[i - 1]) != null ? _a3 : all[i], rows[i]);
             }, 0) / picked.length);
         };
         var now = all[all.length - 1];
         var opening = (_c = all[all.length - 2]) != null ? _c : now;
-        var growth = all.length < 2 || !all[0].h_rev ? 0 : __pow(now.h_rev / all[0].h_rev, 1 / (all.length - 1)) - 1;
+        var first = every.findIndex(function (f) { return f.h_rev > 0; });
+        var span2 = every.length - 1 - first;
+        var growth = first < 0 || span2 < 1 ? 0 : __pow(every[every.length - 1].h_rev / every[first].h_rev, 1 / span2) - 1;
         var pbt = function (f) { return f.h_rev - f.h_cogs - f.h_opex - f.h_dep - f.h_int; };
         single("volg", "Sales volume growth", growth, "percent");
         single("priceg", "Selling price growth", 0, "percent");

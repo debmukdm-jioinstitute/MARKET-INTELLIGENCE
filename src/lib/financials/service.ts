@@ -9,7 +9,7 @@ import type {
   StatementColumn,
   StatementRow,
 } from "./types";
-import { parseResultsXbrl, type Basis, type ParsedPeriod, type ParsedResults } from "./xbrl";
+import { parseLegacyAnnualXbrl, parseResultsXbrl, type Basis, type ParsedPeriod, type ParsedResults } from "./xbrl";
 import { summarizeText } from "@/lib/hf/summarizer";
 
 // In-memory cache for parsed financials (15 min TTL)
@@ -194,7 +194,7 @@ export type PeriodWithMeta = {
  * (restatements), and the winning basis is recorded per column. Pure and
  * unit-tested.
  */
-export function mergeParsedPeriods(entries: ParsedFiling[]): {
+export function mergeParsedPeriods(entries: ParsedFiling[], maxYears = 5): {
   quarters: StatementColumn[];
   annuals: StatementColumn[];
   quartersMap: Map<string, PeriodWithMeta>;
@@ -266,15 +266,35 @@ export function mergeParsedPeriods(entries: ParsedFiling[]): {
 
   const annuals = [...annualsMap.values()]
     .sort((a, b) => (a.meta.endDate > b.meta.endDate ? 1 : -1))
-    .slice(-5) // last 5 years
+    .slice(-maxYears)
     .map((a) => a.meta);
 
   return { quarters, annuals, quartersMap, annualsMap };
 }
 
-export async function getCompanyFinancials(symbolInput: string): Promise<FinancialsPayload | null> {
+/** NSE dates look like "31-Mar-2024". */
+const isoDate = (raw: string | undefined): string | null => {
+  const t = parseNseDate(raw);
+  return t ? new Date(t).toISOString().slice(0, 10) : null;
+};
+
+/** One older annual filing per year end: consolidated preferred, then the newest broadcast. */
+export function pickLegacyAnnual<T extends { toDate?: string; consolidated?: string; broadCastDate?: string; xbrl?: string | null }>(rows: T[]): T[] {
+  const rank = (r: T) => ((r.consolidated ?? "").toLowerCase() === "consolidated" ? 1e15 : 0) + parseNseDate(r.broadCastDate);
+  const best = new Map<string, T>();
+  for (const r of rows) {
+    if (!r.toDate || !r.xbrl?.trim().endsWith(".xml")) continue;
+    const held = best.get(r.toDate);
+    if (!held || rank(r) > rank(held)) best.set(r.toDate, r);
+  }
+  return [...best.values()];
+}
+
+/** longHistory adds the older annual filings (back to FY2019) and returns up to ten years. */
+export async function getCompanyFinancials(symbolInput: string, longHistory = false): Promise<FinancialsPayload | null> {
   const symbol = symbolInput.trim().toUpperCase();
-  const cached = FINANCIALS_CACHE.get(symbol);
+  const cacheKey = longHistory ? `${symbol}:long` : symbol;
+  const cached = FINANCIALS_CACHE.get(cacheKey);
   if (cached && Date.now() < cached.expiresAt) return cached.data;
 
   // 1. Fetch metadata in parallel
@@ -376,6 +396,25 @@ export async function getCompanyFinancials(symbolInput: string): Promise<Financi
     }),
   );
 
+  if (longHistory) {
+    await Promise.all(
+      pickLegacyAnnual(corpAnnual).map(async (r) => {
+        const to = isoDate(r.toDate);
+        const from = isoDate(r.fromDate);
+        if (!to || !from) return;
+        const raw = r.xbrl!.trim();
+        const xbrlUrl = /^https?:\/\//i.test(raw) ? raw : `https://nsearchives.nseindia.com/${raw.replace(/^\/+/, "")}`;
+        const xml = await fetchXbrlText(xbrlUrl);
+        const parsed = xml ? parseLegacyAnnualXbrl(xml, from, to) : null;
+        if (!parsed) return;
+        parsedResultsList.push({
+          filing: { xbrlUrl, broadcastDate: r.broadCastDate, consolidated: parsed.basis === "consolidated", audited: looseAudited(r.audited), source: "annual", isAnnualFiling: true },
+          parsed,
+        });
+      }),
+    );
+  }
+
   if (!parsedResultsList.length && !annualReports.length) {
     return null;
   }
@@ -385,7 +424,7 @@ export async function getCompanyFinancials(symbolInput: string): Promise<Financi
   const lines = LAYOUT_LINES[layout];
 
   // Organize periods: consolidated wins per period, basis labeled per column (H1).
-  const { quarters, annuals, quartersMap, annualsMap } = mergeParsedPeriods(parsedResultsList);
+  const { quarters, annuals, quartersMap, annualsMap } = mergeParsedPeriods(parsedResultsList, longHistory ? 10 : 5);
 
 
   // Build Statement Rows helper
@@ -652,6 +691,6 @@ Key Findings: ${flags.map((f) => `${f.title}: ${f.detail}`).join("; ")}.
     ],
   };
 
-  FINANCIALS_CACHE.set(symbol, { data: payload, expiresAt: Date.now() + 15 * 60_000 });
+  FINANCIALS_CACHE.set(cacheKey, { data: payload, expiresAt: Date.now() + 15 * 60_000 });
   return payload;
 }

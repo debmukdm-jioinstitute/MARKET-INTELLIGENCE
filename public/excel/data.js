@@ -35,7 +35,7 @@ export const fetchMarket = (symbol) => Promise.all([
 ]).then(([quote, macro]) => ({ quote, macro }));
 
 export const fetchCompany = (symbol) => Promise.all([
-  getJson(`/api/research/financials?symbol=${encodeURIComponent(symbol)}`),
+  getJson(`/api/research/financials?symbol=${encodeURIComponent(symbol)}&history=long`),
   fetchMarket(symbol),
 ]).then(([fin, market]) => ({ fin, ...market }));
 
@@ -240,15 +240,19 @@ export function companyModel(fin, quote, macro, feedName) {
   feed.push(note("Other income and exceptional items are left out, so model profit differs from reported profit."));
   feed.push({ cells: ["Starting assumptions from the latest year"], style: "section" });
   // With a long history the starting assumptions are averages; otherwise they are the latest year.
-  const all = fin.annuals.map((y) => yearFigures(get, y));
-  const long = all.length > 3;
+  const every = fin.annuals.map((y) => yearFigures(get, y));
+  const full = fin.annuals.filter((y) => get("bs", "Assets", y) || fin.layout === "bank");
+  const rows = full.length ? full : fin.annuals;
+  const all = rows.map((y) => yearFigures(get, y));
   const average = (fn) => {
-    const picked = long ? all.map((_, i) => i).slice(1) : [all.length - 1];
-    return round(picked.reduce((sum, i) => sum + fn(all[i], all[i - 1] ?? all[i], fin.annuals[i]), 0) / picked.length);
+    const picked = all.length > 3 ? all.map((_, i) => i).slice(1) : [all.length - 1];
+    return round(picked.reduce((sum, i) => sum + fn(all[i], all[i - 1] ?? all[i], rows[i]), 0) / picked.length);
   };
   const now = all[all.length - 1];
   const opening = all[all.length - 2] ?? now;
-  const growth = all.length < 2 || !all[0].h_rev ? 0 : (now.h_rev / all[0].h_rev) ** (1 / (all.length - 1)) - 1;
+  const first = every.findIndex((f) => f.h_rev > 0);
+  const span = every.length - 1 - first;
+  const growth = first < 0 || span < 1 ? 0 : (every[every.length - 1].h_rev / every[first].h_rev) ** (1 / span) - 1;
   const pbt = (f) => f.h_rev - f.h_cogs - f.h_opex - f.h_dep - f.h_int;
   single("volg", "Sales volume growth", growth, "percent");
   single("priceg", "Selling price growth", 0, "percent");
