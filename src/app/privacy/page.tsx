@@ -20,7 +20,7 @@ export default async function PrivacyPage() {
       <PublicHeader backHref="/" backLabel="Home" />
       <main className="mx-auto max-w-2xl flex-1 px-4 sm:px-6 py-10 sm:py-16 text-sm leading-relaxed text-foreground w-full">
       <h1 className="mb-6 text-2xl font-semibold">Privacy Policy</h1>
-      <p className="mb-4 text-muted-foreground">Last updated: September 2026</p>
+      <p className="mb-4 text-muted-foreground">Last updated: December 2026</p>
       <TldrBox text={tldr} />
       <section className="space-y-4">
         <p>
@@ -37,6 +37,13 @@ export default async function PrivacyPage() {
         <p>
           To provide login, personalization, alerts, exports, and support; to secure the service; and to understand
           aggregate product usage. We do not sell your personal information.
+        </p>
+        <h2 className="text-base font-semibold">Model Studio for Excel</h2>
+        <p>
+          The Excel add-in needs no account. Your workbook is read and changed inside Excel and is not sent to us.
+          When you ask for company data, the share symbol you typed is sent to our servers. Like any web request, it
+          also reaches our hosting provider with your IP address and browser details. The add-in also loads Office.js
+          from Microsoft and fonts from Google.
         </p>
         <h2 className="text-base font-semibold">Third parties</h2>
         <p>
