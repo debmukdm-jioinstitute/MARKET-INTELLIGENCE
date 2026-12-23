@@ -76,8 +76,10 @@ const SHEETS = {
     row("h_rec", "Accounts receivable", [102, 112, 123], ""),
     row("h_inv", "Inventory", [83, 91, 99], ""),
     row("h_ppe", "Property plant and equipment", [350, 375, 400], ""),
+    row("h_oa", "Other assets", [0, 0, 0], ""),
     row("h_pay", "Accounts payable", [55, 60, 66], ""),
     row("h_debt", "Debt", [340, 320, 300], ""),
+    row("h_ol", "Other liabilities", [0, 0, 0], ""),
     row("h_cap", "Share capital", [200, 200, 200], ""),
     row("h_re", "Retained earnings", [10, 83, 156], ""),
   ],
@@ -101,12 +103,14 @@ const SHEETS = {
     linked("rec", "Accounts receivable", "={wc_rec}"),
     linked("inv", "Inventory", "={wc_inv}"),
     linked("ppe", "Property plant and equipment", "={ppe_close}"),
-    row("ta", "Total assets", "={cash}+{rec}+{inv}+{ppe}", "={cash}+{rec}+{inv}+{ppe}", "number", "total"),
+    linked("oa", "Other assets", "={p:oa}"),
+    row("ta", "Total assets", "={cash}+{rec}+{inv}+{ppe}+{oa}", "={cash}+{rec}+{inv}+{ppe}+{oa}", "number", "total"),
     linked("pay", "Accounts payable", "={wc_pay}"),
     linked("debt", "Debt", "={p:debt}-{repaid}"),
+    linked("ol", "Other liabilities", "={p:ol}"),
     linked("cap", "Share capital", "={p:cap}"),
     linked("re", "Retained earnings", "={p:re}+{ni}-{div}"),
-    row("tle", "Total liabilities and equity", "={pay}+{debt}+{cap}+{re}", "={pay}+{debt}+{cap}+{re}", "number", "total"),
+    row("tle", "Total liabilities and equity", "={pay}+{debt}+{ol}+{cap}+{re}", "={pay}+{debt}+{ol}+{cap}+{re}", "number", "total"),
     row("chk", "Balance check", "=ROUND({ta}-{tle},4)", "=ROUND({ta}-{tle},4)"),
     S("Cash flow statement"),
     row("cfni", "Net income for cash flow", "", "={ni}"),
@@ -328,8 +332,9 @@ const SHEETS = {
     input("deposits", "Deposits", 11000),
     input("borrow", "Borrowings", 1500),
     input("equity", "Shareholders equity", 1500),
+    input("otherL", "Other liabilities", 0),
     one("assets", "Total assets", "={$loans}+{$invest}+{$otherA}", "number", "total"),
-    one("bchk", "Balance check", "={$assets}-{$deposits}-{$borrow}-{$equity}"),
+    one("bchk", "Balance check", "={$assets}-{$deposits}-{$borrow}-{$equity}-{$otherL}"),
     S("Rates and costs"),
     one("yLoan", "Yield on loans", 0.1, "percent", "key"),
     one("yInv", "Yield on investments", 0.07, "percent", "key"),
@@ -452,7 +457,10 @@ const cover = () => [
 const KEYS = /\{(\$|p:|base:|last:|all:|E:)?(\w+)\}/g;
 
 /** kind = three | dcf | lbo | full | merger | comps | bank | insurer. taken = existing sheet names; new sheets never overwrite them. */
-export function buildTemplates(kind, taken = []) {
+export function buildTemplates(kind, taken = [], data = {}) {
+  const { links = {}, shift = 0, blank = [], company } = data;
+  // Year labels follow the company's latest reported year.
+  const years = (s) => (shift && typeof s === "string" ? s.replace(/FY(20\d\d)/g, (_, y) => `FY${+y + shift}`) : s);
   const used = new Set(taken.map((s) => s.toLowerCase()));
   const free = (base) => {
     let name = base;
@@ -496,11 +504,16 @@ export function buildTemplates(kind, taken = []) {
         return cell(mode === "p:" ? col - 1 : col);
       });
     };
-    const rows = lines.map((line, n) => {
+    const rows = lines.map((raw, n) => {
+      let line = raw;
+      if (raw.k in links) {
+        const to = links[raw.k];
+        line = "v" in raw ? { ...raw, v: to } : Array.isArray(to) ? { ...raw, actual: to } : { ...raw, forecast: to };
+      }
       if (line.table) return { cells: line.table.map((c) => (typeof c === "string" && c.startsWith("=") ? c.replace(/#/g, n + 1) : c)), format: line.format, style: line.style };
-      if (line.header) return { cells: line.header, style: "header" };
+      if (line.header) return { cells: line.header.map(years), style: "header" };
       if (line.section) return { cells: [line.section], style: "section" };
-      if (line.text) return { cells: line.text, style: "text", legend: line.legend };
+      if (line.text) return { cells: company && line.text[0] === "Market Intelligence Model Studio" ? [line.text[0], company] : line.text, style: "text", legend: line.legend };
       if (line.top) {
         const { x } = line.top;
         const centre = x[0] === 0 ? 0 : fill(x[0], 1);
@@ -514,8 +527,10 @@ export function buildTemplates(kind, taken = []) {
         const cells = y[1].map((_, j) => fill(cell.replace(/\{y\}/g, `$A${n + 1}`).replace(/\{x\}/g, `${colName(j + 1)}$${top}`), 1));
         return { cells: [`=${fill(y[0], 1)}${d < 0 ? d : `+${d}`}`, ...cells], format: line.body.format ?? "number", labelFormat: line.body.labelFormat ?? "percent", style: "gridRow" };
       }
-      if ("v" in line) return has(line.v) ? { cells: [line.label, fill(line.v, 1)], format: line.format, style: line.style } : null;
+      if ("v" in line) return has(line.v) ? { cells: [years(line.label), fill(line.v, 1)], format: line.format, style: line.style } : null;
       const actual = YEARS.slice(0, FIRST).map((_, c) => {
+        // A year the company has not reported stays empty instead of dividing by zero.
+        if (blank.includes(c)) return "";
         const a = Array.isArray(line.actual) ? line.actual[c] : line.actual;
         // A formula that needs the previous year cannot start in the first column.
         if (typeof a === "string" && a.startsWith("={$") && c !== BASE) return "";

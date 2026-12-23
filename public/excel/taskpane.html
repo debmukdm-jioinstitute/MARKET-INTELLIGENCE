@@ -36,6 +36,12 @@ footer{margin-top:20px;font-size:11px;color:var(--muted)}
   <div><h1>Model Studio</h1><p>by Market Intelligence</p></div>
 </header>
 
+<h2><label for="symbol">Company data from Market Intelligence, free</label></h2>
+<input id="symbol" placeholder="Share symbol, for example RELIANCE" autocomplete="off" style="width:100%;min-height:36px;padding:8px 10px;margin-bottom:6px;border:1px solid var(--line);border-radius:12px;background:var(--soft);color:var(--ink)">
+<div class="row">
+  <button class="primary" id="load">Build company model</button>
+  <button id="refresh">Refresh price and macro data</button>
+</div>
 <h2>Build a linked template</h2>
 <div class="row">
   <button class="primary" data-build="full">Complete model pack</button>
@@ -77,7 +83,7 @@ footer{margin-top:20px;font-size:11px;color:var(--muted)}
   <button>beta is 1.2</button>
 </div>
 
-<footer>Runs inside your workbook. Your data is not sent anywhere. Informational only, not investment advice. Check every formula before relying on it. getmarketintelligence.in</footer>
+<footer>Runs inside your workbook. Your workbook is not sent anywhere; company data requests send only the share symbol. Informational only, not investment advice. Check every formula before relying on it. getmarketintelligence.in</footer>
 <!-- app.es5.js is built from app.js by scripts/build-excel-addin.mjs so that old Windows Excel (Internet Explorer 11) can run it. -->
 <script src="app.es5.js"></script>
 </body>

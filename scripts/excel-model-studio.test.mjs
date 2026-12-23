@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { cleanSymbol, companyModel, companySheets } from "../public/excel/data.js";
 import { parse } from "acorn";
 import { describe, expect, it } from "vitest";
 import { bundle, OUTPUT } from "./build-excel-addin.mjs";
@@ -251,6 +252,40 @@ describe("merger, comparables, bank and insurer", () => {
     expect(value("bank", "Bank", "Balance check")).toBe(0);
     expect(value("bank", "Bank", "Net interest income")).toBe(540);
     expect(value("insurer", "Insurer", "Combined ratio")).toBeCloseTo(2900 / 4050 + 1100 / 4250, 8);
+  });
+});
+
+describe("company data from Market Intelligence", () => {
+  const col = (key) => ({ key, label: key.replace("20", ""), periodKind: "annual" });
+  const rows = (o) => Object.entries(o).map(([tag, v]) => ({ tag, label: tag, kind: "item", unit: "cr", values: { FY2025: v[0], FY2026: v[1] } }));
+  const both = (o) => ({ annuals: rows(o), quarters: [] });
+  const fin = {
+    symbol: "TEST", companyName: "=Test Limited", layout: "general", annuals: [col("FY2025"), col("FY2026")], quarters: [],
+    pl: both({ RevenueFromOperations: [900, 1000], CostOfMaterialsConsumed: [500, 550], FinanceCosts: [20, 22], DepreciationDepletionAndAmortisationExpense: [30, 35], Expenses: [700, 760], TaxExpense: [40, 48], PaidUpValueOfEquityShareCapital: [100, 100], FaceValueOfEquityShareCapital: [10, 10] }),
+    bs: both({ Assets: [1500, 1700], Equity: [800, 900], CashAndCashEquivalents: [100, 120], Inventories: [90, 100], PropertyPlantAndEquipment: [700, 780], BorrowingsNoncurrent: [300, 320], TradePayablesCurrent: [80, 90], EquityShareCapital: [100, 100] }),
+    cf: both({ PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities: [-60, -80] }),
+  };
+  const quote = { points: [{ date: "2026-12-23", value: 250 }] };
+  const macro = { fetchedAt: "2026-12-23T00:00:00Z", sections: { rates: { metrics: [{ id: "gsec10y_live", label: "Ten year yield", value: 7.2, unit: "%" }] } } };
+  const build = () => {
+    const model = companyModel(fin, quote, macro, "MI Model Feed");
+    return buildTemplates(model.kind, ["MI Model Feed"], model).concat(model.sheets);
+  };
+  it("feeds reported figures into a balanced model with no errors", () => {
+    const sheets = computed(build());
+    for (const s of sheets) for (const v of s.values.flat()) if (typeof v === "number") expect(Number.isFinite(v), s.name).toBe(true);
+    const three = sheets.find((s) => s.name === "Three Statements");
+    const at = (label) => three.values.find((r) => r[0] === label);
+    expect(at("Revenue").slice(2, 4)).toEqual([900, 1000]);
+    for (const v of at("Balance check").slice(2)) expect(Math.abs(v)).toBeLessThan(0.001);
+    const dcf = sheets.find((s) => s.name === "DCF");
+    expect(dcf.values.find((r) => r[0] === "Current share price")[1]).toBe(250);
+  });
+  it("never lets feed text become a formula, and refuses odd symbols", () => {
+    const names = companySheets(fin, quote, macro).map((s) => s.rows[0].cells[0]);
+    expect(names.filter((n) => n.startsWith("="))).toEqual([]);
+    expect(cleanSymbol(" reliance ")).toBe("RELIANCE");
+    expect(cleanSymbol("a/b?c=1")).toBeNull();
   });
 });
 
