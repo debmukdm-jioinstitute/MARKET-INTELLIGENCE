@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Market Intelligence Model Studio</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Google+Sans:wght@400;500;700&display=swap">
+<script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
+<style>
+:root{--bg:#fff;--ink:#1f1f1f;--muted:#5f6368;--soft:#f8f9fa;--line:#dadce0;--blue:#1a73e8;--on:#fff;--bad:#d93025;--band:#e8f0fe}
+@media (prefers-color-scheme:dark){:root{--bg:#202124;--ink:#e8eaed;--muted:#9aa0a6;--soft:#303134;--line:#3c4043;--blue:#8ab4f8;--on:#202124;--bad:#f28b82;--band:#303134}}
+*{box-sizing:border-box;font-family:"Google Sans",sans-serif}
+body{margin:0;padding:12px;background:var(--bg);color:var(--ink);font-size:14px}
+header{display:flex;gap:10px;align-items:center;margin-bottom:12px}
+header img{width:32px;height:32px}
+h1{font-size:16px;margin:0}h2{font-size:13px;margin:16px 0 6px;color:var(--muted);font-weight:500}
+header p{margin:0;font-size:12px;color:var(--muted)}
+button{font-size:13px;padding:8px 12px;min-height:36px;border:1px solid var(--line);border-radius:18px;background:var(--bg);color:var(--ink);cursor:pointer}
+button.primary{background:var(--blue);border-color:var(--blue);color:var(--on)}
+.row{display:flex;flex-wrap:wrap;gap:6px}
+textarea{width:100%;min-height:60px;padding:10px;border:1px solid var(--line);border-radius:12px;background:var(--soft);color:var(--ink);font-size:14px;margin-bottom:6px;resize:vertical}
+#out{margin-top:10px;padding:10px;border-radius:12px;background:var(--band)}
+#out:empty{display:none}
+#out p{margin:0 0 8px}
+#out ul{margin:0 0 8px;padding-left:18px;overflow-wrap:anywhere}
+.bad{color:var(--bad)}
+.choice{display:block;width:100%;text-align:left;margin-bottom:6px}
+footer{margin-top:20px;font-size:11px;color:var(--muted)}
+</style>
+</head>
+<body>
+<header>
+  <img src="icon-64.png" alt="Market Intelligence logo">
+  <div><h1>Model Studio</h1><p>by Market Intelligence</p></div>
+</header>
+
+<h2>Build a linked template</h2>
+<div class="row">
+  <button data-build="dcf">Full valuation model</button>
+  <button data-build="three">Three statements</button>
+  <button data-build="wacc">Cost of capital (WACC)</button>
+</div>
+
+<h2><label for="cmd">Say what you want, for the open sheet</label></h2>
+<textarea id="cmd" placeholder="Example: revenue grows 10%"></textarea>
+<div class="row">
+  <button class="primary" id="preview">Preview formulas</button>
+  <button id="check">Check the sheet</button>
+  <button id="sens">Sensitivity analysis</button>
+  <button id="undo">Undo last change</button>
+</div>
+<div id="out" aria-live="polite"></div>
+
+<h2>Suggested next steps</h2>
+<div class="row" id="nudge"></div>
+
+<h2>Examples</h2>
+<div class="row" id="examples">
+  <button>cost of goods sold is 60% of revenue</button>
+  <button>receivables is 45 days of revenue</button>
+  <button>gross profit = revenue - cost of goods sold</button>
+  <button>beta is 1.2</button>
+</div>
+
+<footer>Runs inside your workbook. Your data is not sent anywhere. Informational only, not investment advice. Check every formula before relying on it. getmarketintelligence.in</footer>
+<script type="module" src="app.js"></script>
+</body>
+</html>
