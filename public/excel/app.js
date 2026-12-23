@@ -2,7 +2,7 @@
 import { analyze, audit, colName, colorOf, findRow, nudges, plan, steps } from "./engine.js";
 import { buildTemplates } from "./templates.js";
 import { TOOLS, parseRange, toolFor } from "./functions.js";
-import { cleanSymbol, companyModel, companySheets, fetchCompany, fetchMarket, marketSheet } from "./data.js";
+import { cleanSymbol, companyModel, companySheets, fetchCompany, fetchMarket, marketSheet, screenerCompany } from "./data.js";
 import { comment, explainCell, readBook } from "./explain.js";
 
 const $ = (id) => document.getElementById(id);
@@ -200,7 +200,34 @@ async function loadCompany() {
   } catch (e) {
     return say(e.message, "bad");
   }
-  const { fin, quote, macro } = company;
+  await addCompany(company);
+}
+
+// The user downloads the file from Screener themselves and copies its Data Sheet tab here; nothing is fetched from Screener.
+async function loadScreener() {
+  let values;
+  await excel(async (ctx) => {
+    const sheets = ctx.workbook.worksheets;
+    sheets.load("items/name");
+    await ctx.sync();
+    const tab = sheets.items.find((s) => s.name.trim().toLowerCase() === "data sheet");
+    if (!tab) return say('Open the file you exported from Screener, copy its "Data Sheet" tab into this workbook, then press the button again.', "bad");
+    const used = usedRange(sheets.getItem(tab.name)).load("values");
+    await ctx.sync();
+    values = used.values;
+  });
+  if (!values) return;
+  let company;
+  try {
+    company = screenerCompany(values);
+  } catch (e) {
+    return say(e.message, "bad");
+  }
+  const { macro } = await fetchMarket(company.fin.symbol);
+  await addCompany({ ...company, macro });
+}
+
+async function addCompany({ fin, quote, macro }) {
   await excel(async (ctx) => {
     const sheets = ctx.workbook.worksheets;
     sheets.load("items/name");
@@ -480,6 +507,7 @@ $("analyse").onclick = analyse;
 $("colour").onclick = applyColours;
 $("explain").onclick = explain;
 $("load").onclick = loadCompany;
+$("screener").onclick = loadScreener;
 $("refresh").onclick = refreshData;
 $("cmd").onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); preview(); } };
 
