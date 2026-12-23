@@ -33,6 +33,8 @@ function book(sheets) {
     SUM: (...a) => a.flat().reduce((x, y) => x + y, 0),
     MAX: (...a) => Math.max(...a.flat()), MIN: (...a) => Math.min(...a.flat()), ROUND: (x, d) => +x.toFixed(d),
     IF: (c, a, b) => (c ? a : b),
+    AVERAGE: (a) => a.reduce((x, y) => x + y, 0) / a.length,
+    MEDIAN: (a) => { const s = [...a].sort((x, y) => x - y); return (s[(s.length - 1) >> 1] + s[s.length >> 1]) / 2; },
     NPV: (rate, flows) => flows.reduce((s, v, i) => s + v / (1 + rate) ** (i + 1), 0),
   };
   function run(sheet, f) {
@@ -216,6 +218,39 @@ describe("commentary on standard valuation cases", () => {
     const rowIn = (sheet, name) => b.find((x) => x.name === sheet).model.rows.find((r) => r.name === name).r;
     expect(explainCell(b, "Revenue Schedule", rowIn("Revenue Schedule", "Units sold"), 4)).toMatch(/^Units sold \(FY2027F\) = \[Units sold \(FY2026A\)\] × \(1 \+ \[Assumptions: Sales volume growth \(FY2027F\)\]\)/);
     expect(explainCell(b, "DCF", rowIn("DCF", "Net debt"), 1)).toMatch(/\[Three Statements: Debt \(FY2026A\)\]/);
+  });
+});
+
+describe("fill suggestions", () => {
+  const sheet = (rows) => analyze({ values: rows, formulas: rows, formulasR1C1: rows, row0: 0, col0: 0 });
+  it("never offers to spread a single typed input across the years", () => {
+    const m = sheet([["Line", "FY2025A", "FY2026A", "FY2027F"], ["Discount rate", 0.12, "", ""], ["Revenue", 90, 100, ""]]);
+    expect(nudges(m)).toEqual(["Revenue"]);
+  });
+});
+
+describe("merger, comparables, bank and insurer", () => {
+  const value = (kind, sheet, label) => {
+    const sheets = buildTemplates(kind);
+    const rows = sheets.find((s) => s.name === sheet).rows;
+    return book(sheets)(sheet, "B" + (rows.findIndex((r) => r.cells[0] === label) + 1));
+  };
+  it("works out accretion, with the grid centre equal to the headline", () => {
+    const sheets = buildTemplates("merger");
+    const rows = sheets.find((s) => s.name === "Merger").rows;
+    const headline = value("merger", "Merger", "Accretion or dilution");
+    expect(headline).toBeCloseTo((1500 + 300 + (50 - 2060 * 0.09) * 0.75) / (200 + 30) / 7.5 - 1, 8);
+    // The third of five grid rows and columns is the deal as typed.
+    const top = rows.findIndex((r) => r.cells[0] === "Premium and cash share");
+    expect(book(sheets)("Merger", "D" + (top + 4))).toBeCloseTo(headline, 8);
+  });
+  it("values a company from the peer median", () => {
+    expect(value("comps", "Comparable Companies", "Using price to earnings")).toBeGreaterThan(0);
+  });
+  it("balances the bank and computes the insurer combined ratio", () => {
+    expect(value("bank", "Bank", "Balance check")).toBe(0);
+    expect(value("bank", "Bank", "Net interest income")).toBe(540);
+    expect(value("insurer", "Insurer", "Combined ratio")).toBeCloseTo(2900 / 4050 + 1100 / 4250, 8);
   });
 });
 

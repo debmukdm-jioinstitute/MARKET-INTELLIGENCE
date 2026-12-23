@@ -207,7 +207,7 @@ function sensitivityForm() {
     field("sA", "First input cell", "B3"),
     field("sB", "Second input cell (optional)", "B4"),
     button("Run", runSensitivity, "primary"),
-    el("p", "The full valuation model already has a live sensitivity grid at the bottom of its Valuation sheet."),
+    el("p", "The complete model pack also has live sensitivity grids on its Sensitivities sheet."),
   );
 }
 
@@ -370,7 +370,12 @@ async function runTool(tool) {
 }
 
 for (const t of [...TOOLS, { id: "datatable", label: "Data table (sensitivity)" }]) $("tool").append(el("option", t.label, { value: t.id }));
-$("tool").onchange = () => ($("tool").value === "datatable" ? sensitivityForm() : toolForm($("tool").value));
+$("tool").onchange = () => {
+  const id = $("tool").value;
+  $("tool").value = ""; // so the same tool can be picked again
+  if (id === "datatable") sensitivityForm();
+  else if (id) toolForm(id);
+};
 
 document.querySelectorAll("[data-build]").forEach((b) => { b.onclick = () => build(b.dataset.build); });
 document.querySelectorAll("#examples button").forEach((b) => { b.onclick = () => { $("cmd").value = b.textContent; preview(); }; });

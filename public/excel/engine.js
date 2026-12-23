@@ -176,8 +176,11 @@ export function nudges(model) {
   return model.rows
     .filter(({ r }) => {
       const cells = model.forecast.map((c) => formulas[r]?.[c - model.col0] ?? "");
-      const hasData = values[r].some((v, c) => c + model.col0 > model.label && v !== "");
-      return hasData && cells.some((f) => f === "");
+      // Suggest a fill only when there is something to fill from: a part filled forecast, or a figure in
+      // the last actual period. A single typed input (a discount rate, say) must not be spread across years.
+      const before = model.forecast[0] - 1;
+      const seeded = before > model.label ? values[r][before - model.col0] !== "" : values[r].some((v, c) => c + model.col0 > model.label && v !== "");
+      return cells.some((f) => f === "") && (seeded || cells.some((f) => f !== ""));
     })
     .map((r) => r.name)
     .slice(0, 4);

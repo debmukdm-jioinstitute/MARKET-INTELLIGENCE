@@ -14,6 +14,13 @@ const S = (title) => ({ section: title });
 const row = (k, label, actual, forecast, format = "number", style) => ({ k, label, actual, forecast, format, style });
 const one = (k, label, v, format = "number", style) => ({ k, label, v, format, style });
 const assume = (k, label, v, format = "percent") => row(k, label, "", v, format, "key");
+const input = (k, label, v, format = "number") => one(k, label, v, format, "input");
+/** A literal table row; "#" in a formula is this row's number. */
+const T = (cells, format = "number", style) => ({ table: cells, format, style });
+const peer = (name, price, shares, netDebt, revenue, ebitda, ni) =>
+  T([name, price, shares, netDebt, revenue, ebitda, ni, "=B#*C#", "=H#+D#", "=I#/E#", "=I#/F#", "=H#/G#"]);
+const middle = (label, fn) => T([label, "", "", "", "", "", "", "", "", `=${fn}(J3:J7)`, `=${fn}(K3:K7)`, `=${fn}(L3:L7)`], "multiple", "total");
+
 /** Actual columns linked to the Historicals sheet, forecast from a formula. */
 const linked = (k, label, forecast, style, source = "h_" + k) => row(k, label, `={${source}}`, forecast, "number", style);
 
@@ -257,8 +264,140 @@ const SHEETS = {
     one("moic", "Money multiple", "={$exitEq}/{$spon}", "multiple", "total"),
     one("irr", "Internal rate of return", "=IF({$moic}>0,{$moic}^(1/{last:yr0})-1,-1)", "percent", "total"),
     one("yr0", "Holding period in years", 5, "number", "input"),
-    { grid: "Annual return: rows are exit multiple, columns are change in exit EBITDA", id: "gridIrr", x: [0, [-0.2, -0.1, 0, 0.1, 0.2]], y: ["{$exitX}", [-2, -1, 0, 1, 2]],
+    { grid: "Annual return: rows are exit multiple, columns are change in exit EBITDA", id: "gridIrr", corner: "Exit multiple and EBITDA change", format: "percent", labelFormat: "multiple", x: [0, [-0.2, -0.1, 0, 0.1, 0.2]], y: ["{$exitX}", [-2, -1, 0, 1, 2]],
       cell: "=IF({y}*{$exitE}*(1+{x})-{$exitDebt}+{$exitCash}>0,(({y}*{$exitE}*(1+{x})-{$exitDebt}+{$exitCash})/{$spon})^(1/{$yr0})-1,-1)" },
+  ],
+  Merger: [
+    V("Merger accretion and dilution"),
+    S("Acquirer"),
+    input("aPrice", "Acquirer share price", 100),
+    input("aShares", "Acquirer shares outstanding", 200),
+    input("aNi", "Acquirer net income", 1500),
+    S("Target"),
+    input("tPrice", "Target share price", 40),
+    input("tShares", "Target shares outstanding", 100),
+    input("tNi", "Target net income", 300),
+    S("Deal terms"),
+    one("prem", "Offer premium", 0.25, "percent", "key"),
+    one("cashPct", "Share of price paid in cash", 0.4, "percent", "key"),
+    one("dRate", "Interest rate on new debt", 0.09, "percent", "key"),
+    one("mTax", "Tax rate for the deal", 0.25, "percent", "key"),
+    one("syn", "Yearly savings before tax", 50, "number", "key"),
+    one("fees", "Deal fees funded with debt", 60, "number", "key"),
+    S("Result"),
+    one("offer", "Offer price for each share", "={$tPrice}*(1+{$prem})"),
+    one("deal", "Equity purchase price", "={$offer}*{$tShares}", "number", "total"),
+    one("newDebt", "New debt", "={$deal}*{$cashPct}+{$fees}"),
+    one("newShares", "New shares issued", "={$deal}*(1-{$cashPct})/{$aPrice}"),
+    one("pfNi", "Combined net income", "={$aNi}+{$tNi}+({$syn}-{$newDebt}*{$dRate})*(1-{$mTax})"),
+    one("pfShares", "Combined shares", "={$aShares}+{$newShares}"),
+    one("epsAlone", "Earnings for each share before the deal", "={$aNi}/{$aShares}"),
+    one("epsPf", "Earnings for each share after the deal", "={$pfNi}/{$pfShares}", "number", "total"),
+    one("accretion", "Accretion or dilution", "={$epsPf}/{$epsAlone}-1", "percent", "total"),
+    { grid: "Accretion or dilution: rows are offer premium, columns are share paid in cash", id: "gridMerger", corner: "Premium and cash share", format: "percent",
+      x: ["{$cashPct}", [-0.4, -0.2, 0, 0.2, 0.4]], y: ["{$prem}", [-0.1, -0.05, 0, 0.05, 0.1]],
+      cell: "=(({$aNi}+{$tNi}+({$syn}-({$tPrice}*(1+{y})*{$tShares}*{x}+{$fees})*{$dRate})*(1-{$mTax}))/({$aShares}+{$tPrice}*(1+{y})*{$tShares}*(1-{x})/{$aPrice}))/({$aNi}/{$aShares})-1" },
+  ],
+  "Comparable Companies": [
+    { header: ["Comparable company analysis", "Share price", "Shares", "Net debt", "Revenue", "EBITDA", "Net income", "Market value", "Enterprise value", "Value to revenue", "Value to EBITDA", "Price to earnings"] },
+    S("Peer companies (replace with real figures)"),
+    peer("Peer one", 120, 50, 800, 3000, 600, 300),
+    peer("Peer two", 80, 90, 1200, 4200, 780, 390),
+    peer("Peer three", 210, 30, 500, 2500, 560, 310),
+    peer("Peer four", 55, 160, 1500, 5100, 900, 420),
+    peer("Peer five", 95, 70, 700, 2900, 610, 330),
+    middle("Median", "MEDIAN"),
+    middle("Average", "AVERAGE"),
+    S("Company being valued"),
+    input("cRev", "Company revenue", 2000),
+    input("cEbitda", "Company EBITDA", 400),
+    input("cNi", "Company net income", 200),
+    input("cDebt", "Company net debt", 300),
+    input("cShares", "Company shares outstanding", 40),
+    S("Implied value for each share, at the peer median"),
+    one("vRev", "Using value to revenue", "=(J8*{$cRev}-{$cDebt})/{$cShares}"),
+    one("vEbitda", "Using value to EBITDA", "=(K8*{$cEbitda}-{$cDebt})/{$cShares}", "number", "total"),
+    one("vPe", "Using price to earnings", "=L8*{$cNi}/{$cShares}"),
+  ],
+  Bank: [
+    V("Bank model and valuation"),
+    S("Balance sheet"),
+    input("loans", "Gross loans", 10000),
+    input("invest", "Investments", 3000),
+    input("otherA", "Other assets", 1000),
+    input("deposits", "Deposits", 11000),
+    input("borrow", "Borrowings", 1500),
+    input("equity", "Shareholders equity", 1500),
+    one("assets", "Total assets", "={$loans}+{$invest}+{$otherA}", "number", "total"),
+    one("bchk", "Balance check", "={$assets}-{$deposits}-{$borrow}-{$equity}"),
+    S("Rates and costs"),
+    one("yLoan", "Yield on loans", 0.1, "percent", "key"),
+    one("yInv", "Yield on investments", 0.07, "percent", "key"),
+    one("cDep", "Cost of deposits", 0.05, "percent", "key"),
+    one("cBor", "Cost of borrowings", 0.08, "percent", "key"),
+    input("fee", "Fee income", 200),
+    input("bOpex", "Operating expenses of the bank", 350),
+    one("credit", "Credit cost as share of loans", 0.015, "percent", "key"),
+    one("bTax", "Bank tax rate", 0.25, "percent", "key"),
+    S("Profit"),
+    one("nii", "Net interest income", "={$loans}*{$yLoan}+{$invest}*{$yInv}-{$deposits}*{$cDep}-{$borrow}*{$cBor}", "number", "total"),
+    one("ppop", "Profit before provisions", "={$nii}+{$fee}-{$bOpex}"),
+    one("prov", "Provisions for bad loans", "={$loans}*{$credit}"),
+    one("bNi", "Bank net income", "=({$ppop}-{$prov})*(1-{$bTax})", "number", "total"),
+    S("Ratios"),
+    one("nim", "Net interest margin", "={$nii}/({$loans}+{$invest})", "percent"),
+    one("cti", "Cost to income ratio", "={$bOpex}/({$nii}+{$fee})", "percent"),
+    one("roa", "Return on assets", "={$bNi}/{$assets}", "percent"),
+    one("roe", "Return on equity", "={$bNi}/{$equity}", "percent", "total"),
+    one("ldr", "Loans to deposits", "={$loans}/{$deposits}", "percent"),
+    S("Asset quality and capital"),
+    input("gnpa", "Gross bad loans", 300),
+    input("held", "Provisions held", 200),
+    input("rwa", "Risk weighted assets", 9000),
+    input("capital", "Regulatory capital", 1500),
+    one("gnpaR", "Gross bad loan ratio", "={$gnpa}/{$loans}", "percent"),
+    one("nnpaR", "Net bad loan ratio", "=({$gnpa}-{$held})/({$loans}-{$held})", "percent"),
+    one("pcr", "Provision coverage ratio", "={$held}/{$gnpa}", "percent"),
+    one("car", "Capital adequacy ratio", "={$capital}/{$rwa}", "percent", "total"),
+    S("Valuation"),
+    one("coe", "Bank cost of equity", 0.14, "percent", "key"),
+    one("bg", "Bank long term growth", 0.05, "percent", "key"),
+    one("pb", "Justified price to book", '=IF({$coe}>{$bg},({$roe}-{$bg})/({$coe}-{$bg}),"Growth must be below the cost of equity")', "multiple"),
+    one("bValue", "Implied equity value of the bank", "={$pb}*{$equity}", "number", "total"),
+  ],
+  Insurer: [
+    V("General insurer model and valuation"),
+    S("Premiums and claims"),
+    input("gwp", "Gross written premium", 5000),
+    input("ceded", "Premium ceded to reinsurers", 750),
+    input("upr", "Increase in unearned premium reserve", 200),
+    input("claims", "Net claims incurred", 2900),
+    input("comm", "Net commission", 300),
+    input("iOpex", "Operating expenses of the insurer", 800),
+    S("Investments and capital"),
+    input("float", "Investment assets", 8000),
+    one("iYield", "Investment yield", 0.07, "percent", "key"),
+    one("iTax", "Insurer tax rate", 0.25, "percent", "key"),
+    input("iEquity", "Insurer shareholders equity", 2500),
+    input("asm", "Available solvency margin", 2400),
+    input("rsm", "Required solvency margin", 1200),
+    S("Profit"),
+    one("nwp", "Net written premium", "={$gwp}-{$ceded}"),
+    one("nep", "Net earned premium", "={$nwp}-{$upr}", "number", "total"),
+    one("uw", "Underwriting result", "={$nep}-{$claims}-{$comm}-{$iOpex}", "number", "total"),
+    one("iInc", "Investment income", "={$float}*{$iYield}"),
+    one("iNi", "Insurer net income", "=({$uw}+{$iInc})*(1-{$iTax})", "number", "total"),
+    S("Ratios"),
+    one("lossR", "Loss ratio", "={$claims}/{$nep}", "percent"),
+    one("expR", "Expense ratio", "=({$comm}+{$iOpex})/{$nwp}", "percent"),
+    one("combined", "Combined ratio", "={$lossR}+{$expR}", "percent", "total"),
+    one("iRoe", "Insurer return on equity", "={$iNi}/{$iEquity}", "percent", "total"),
+    one("solv", "Solvency ratio", "={$asm}/{$rsm}", "multiple"),
+    S("Valuation"),
+    one("iCoe", "Insurer cost of equity", 0.13, "percent", "key"),
+    one("ig", "Insurer long term growth", 0.06, "percent", "key"),
+    one("iPb", "Justified price to book for the insurer", '=IF({$iCoe}>{$ig},({$iRoe}-{$ig})/({$iCoe}-{$ig}),"Growth must be below the cost of equity")', "multiple"),
+    one("iValue", "Implied equity value of the insurer", "={$iPb}*{$iEquity}", "number", "total"),
   ],
 };
 
@@ -267,10 +406,18 @@ const PACKS = {
   three: CORE,
   dcf: ["Executive Summary", ...CORE, "UFCF", "WACC", "DCF", "Sensitivities"],
   lbo: ["Executive Summary", ...CORE, "UFCF", "Sources and Uses", "PPA", "Debt Schedule", "Returns"],
+  merger: ["Merger"],
+  comps: ["Comparable Companies"],
+  bank: ["Bank"],
+  insurer: ["Insurer"],
   full: ["Executive Summary", ...CORE, "UFCF", "WACC", "DCF", "Sensitivities", "Sources and Uses", "PPA", "Debt Schedule", "Returns"],
 };
 
 const PURPOSE = {
+  Merger: "Whether a deal raises or lowers earnings for each share",
+  "Comparable Companies": "Peer multiples and the value they imply",
+  Bank: "Margins, asset quality, capital and price to book",
+  Insurer: "Loss, expense and combined ratios, solvency and value",
   "Executive Summary": "Headline results and integrity checks",
   Assumptions: "Every operating driver (yellow cells)",
   Historicals: "Three years of reported figures",
@@ -304,7 +451,7 @@ const cover = () => [
 
 const KEYS = /\{(\$|p:|base:|last:|all:|E:)?(\w+)\}/g;
 
-/** kind = three | dcf | lbo | full. taken = existing sheet names; new sheets never overwrite them. */
+/** kind = three | dcf | lbo | full | merger | comps | bank | insurer. taken = existing sheet names; new sheets never overwrite them. */
 export function buildTemplates(kind, taken = []) {
   const used = new Set(taken.map((s) => s.toLowerCase()));
   const free = (base) => {
@@ -350,13 +497,14 @@ export function buildTemplates(kind, taken = []) {
       });
     };
     const rows = lines.map((line, n) => {
+      if (line.table) return { cells: line.table.map((c) => (typeof c === "string" && c.startsWith("=") ? c.replace(/#/g, n + 1) : c)), format: line.format, style: line.style };
       if (line.header) return { cells: line.header, style: "header" };
       if (line.section) return { cells: [line.section], style: "section" };
       if (line.text) return { cells: line.text, style: "text", legend: line.legend };
       if (line.top) {
         const { x } = line.top;
         const centre = x[0] === 0 ? 0 : fill(x[0], 1);
-        return { cells: [line.top.id === "gridIrr" ? "Exit multiple and EBITDA change" : "Rate and growth", ...x[1].map((d) => (centre === 0 ? d : `=${centre}${d < 0 ? d : `+${d}`}`))], format: "percent", style: "gridTop" };
+        return { cells: [line.top.corner ?? "Rate and growth", ...x[1].map((d) => (centre === 0 ? d : `=${centre}${d < 0 ? d : `+${d}`}`))], format: "percent", style: "gridTop" };
       }
       if (line.body) {
         const { y, cell } = line.body;
@@ -364,7 +512,7 @@ export function buildTemplates(kind, taken = []) {
         const d = y[1][line.i];
         // The grid placeholders are filled first so they are not read as row names.
         const cells = y[1].map((_, j) => fill(cell.replace(/\{y\}/g, `$A${n + 1}`).replace(/\{x\}/g, `${colName(j + 1)}$${top}`), 1));
-        return { cells: [`=${fill(y[0], 1)}${d < 0 ? d : `+${d}`}`, ...cells], format: line.body.id === "gridEv" ? "number" : line.body.id === "gridIrr" ? "percent" : "number", labelFormat: line.body.id === "gridIrr" ? "multiple" : "percent", style: "gridRow" };
+        return { cells: [`=${fill(y[0], 1)}${d < 0 ? d : `+${d}`}`, ...cells], format: line.body.format ?? "number", labelFormat: line.body.labelFormat ?? "percent", style: "gridRow" };
       }
       if ("v" in line) return has(line.v) ? { cells: [line.label, fill(line.v, 1)], format: line.format, style: line.style } : null;
       const actual = YEARS.slice(0, FIRST).map((_, c) => {

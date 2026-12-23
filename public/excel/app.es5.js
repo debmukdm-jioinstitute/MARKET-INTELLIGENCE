@@ -564,13 +564,13 @@ var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
             var isCallable = require_is_callable();
             var isObject = require_is_object();
             var $TypeError = TypeError;
-            module.exports = function (input, pref) {
+            module.exports = function (input2, pref) {
                 var fn, val;
-                if (pref === "string" && isCallable(fn = input.toString) && !isObject(val = call(fn, input)))
+                if (pref === "string" && isCallable(fn = input2.toString) && !isObject(val = call(fn, input2)))
                     return val;
-                if (isCallable(fn = input.valueOf) && !isObject(val = call(fn, input)))
+                if (isCallable(fn = input2.valueOf) && !isObject(val = call(fn, input2)))
                     return val;
-                if (pref !== "string" && isCallable(fn = input.toString) && !isObject(val = call(fn, input)))
+                if (pref !== "string" && isCallable(fn = input2.toString) && !isObject(val = call(fn, input2)))
                     return val;
                 throw new $TypeError("Can't convert object to primitive value");
             };
@@ -629,22 +629,22 @@ var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
             var wellKnownSymbol = require_well_known_symbol();
             var $TypeError = TypeError;
             var TO_PRIMITIVE = wellKnownSymbol("toPrimitive");
-            module.exports = function (input, pref) {
-                if (!isObject(input) || isSymbol(input))
-                    return input;
-                var exoticToPrim = getMethod(input, TO_PRIMITIVE);
+            module.exports = function (input2, pref) {
+                if (!isObject(input2) || isSymbol(input2))
+                    return input2;
+                var exoticToPrim = getMethod(input2, TO_PRIMITIVE);
                 var result;
                 if (exoticToPrim !== void 0) {
                     if (pref === void 0)
                         pref = "default";
-                    result = call(exoticToPrim, input, pref);
+                    result = call(exoticToPrim, input2, pref);
                     if (!isObject(result) || isSymbol(result))
                         return result;
                     throw new $TypeError("Can't convert object to primitive value");
                 }
                 if (pref === void 0)
                     pref = "number";
-                return ordinaryToPrimitive(input, pref);
+                return ordinaryToPrimitive(input2, pref);
             };
         }
     });
@@ -4986,7 +4986,7 @@ var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
                 });
                 return $assign({}, A)[symbol] !== 7 || objectKeys($assign({}, B)).join("") !== alphabet;
             }) ? function assign(target, source) {
-                var T = toObject(target);
+                var T2 = toObject(target);
                 var argumentsLength = arguments.length;
                 var index = 1;
                 var getOwnPropertySymbols = getOwnPropertySymbolsModule.f;
@@ -5004,10 +5004,10 @@ var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
                         key = keys[j++];
                         descriptor = DESCRIPTORS && getOwnPropertyDescriptor(S2, key);
                         if (!DESCRIPTORS || (descriptor ? descriptor.enumerable : IE_WORKAROUND && key in S2))
-                            T[key] = S2[key];
+                            T2[key] = S2[key];
                     }
                 }
-                return T;
+                return T2;
             } : $assign;
         }
     });
@@ -7237,7 +7237,7 @@ var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
             var floor = Math.floor;
             var sortRange = function (array, comparefn, buffer, start, end) {
                 var length = end - start;
-                var i, j, element, middle;
+                var i, j, element, middle2;
                 if (length < 8) {
                     for (i = start + 1; i < end; i++) {
                         element = array[i];
@@ -7252,13 +7252,13 @@ var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
                 }
                 else {
                     length = floor(length / 2);
-                    middle = start + length;
-                    sortRange(array, comparefn, buffer, start, middle);
-                    sortRange(array, comparefn, buffer, middle, end);
+                    middle2 = start + length;
+                    sortRange(array, comparefn, buffer, start, middle2);
+                    sortRange(array, comparefn, buffer, middle2, end);
                     for (i = 0; i < length; i++)
                         buffer[i] = array[start + i];
                     i = 0;
-                    j = middle;
+                    j = middle2;
                     while (i < length) {
                         if (j === end || comparefn(buffer[i], array[j]) <= 0) {
                             array[start] = buffer[i];
@@ -12783,8 +12783,9 @@ var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
                 var _a2, _b;
                 return (_b = (_a2 = formulas[r]) == null ? void 0 : _a2[c - model.col0]) != null ? _b : "";
             });
-            var hasData = values[r].some(function (v, c) { return c + model.col0 > model.label && v !== ""; });
-            return hasData && cells.some(function (f) { return f === ""; });
+            var before = model.forecast[0] - 1;
+            var seeded = before > model.label ? values[r][before - model.col0] !== "" : values[r].some(function (v, c) { return c + model.col0 > model.label && v !== ""; });
+            return cells.some(function (f) { return f === ""; }) && (seeded || cells.some(function (f) { return f !== ""; }));
         }).map(function (r) { return r.name; }).slice(0, 4);
     }
     function audit(model) {
@@ -12878,6 +12879,16 @@ var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
         if (format === void 0) { format = "percent"; }
         return row(k, label, "", v, format, "key");
     };
+    var input = function (k, label, v, format) {
+        if (format === void 0) { format = "number"; }
+        return one(k, label, v, format, "input");
+    };
+    var T = function (cells, format, style) {
+        if (format === void 0) { format = "number"; }
+        return ({ table: cells, format: format, style: style });
+    };
+    var peer = function (name, price, shares, netDebt, revenue, ebitda, ni) { return T([name, price, shares, netDebt, revenue, ebitda, ni, "=B#*C#", "=H#+D#", "=I#/E#", "=I#/F#", "=H#/G#"]); };
+    var middle = function (label, fn) { return T([label, "", "", "", "", "", "", "", "", "=".concat(fn, "(J3:J7)"), "=".concat(fn, "(K3:K7)"), "=".concat(fn, "(L3:L7)")], "multiple", "total"); };
     var linked = function (k, label, forecast, style, source) {
         if (source === void 0) { source = "h_" + k; }
         return row(k, label, "={".concat(source, "}"), forecast, "number", style);
@@ -13135,10 +13146,151 @@ var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
             {
                 grid: "Annual return: rows are exit multiple, columns are change in exit EBITDA",
                 id: "gridIrr",
+                corner: "Exit multiple and EBITDA change",
+                format: "percent",
+                labelFormat: "multiple",
                 x: [0, [-0.2, -0.1, 0, 0.1, 0.2]],
                 y: ["{$exitX}", [-2, -1, 0, 1, 2]],
                 cell: "=IF({y}*{$exitE}*(1+{x})-{$exitDebt}+{$exitCash}>0,(({y}*{$exitE}*(1+{x})-{$exitDebt}+{$exitCash})/{$spon})^(1/{$yr0})-1,-1)"
             }
+        ],
+        Merger: [
+            V("Merger accretion and dilution"),
+            S("Acquirer"),
+            input("aPrice", "Acquirer share price", 100),
+            input("aShares", "Acquirer shares outstanding", 200),
+            input("aNi", "Acquirer net income", 1500),
+            S("Target"),
+            input("tPrice", "Target share price", 40),
+            input("tShares", "Target shares outstanding", 100),
+            input("tNi", "Target net income", 300),
+            S("Deal terms"),
+            one("prem", "Offer premium", 0.25, "percent", "key"),
+            one("cashPct", "Share of price paid in cash", 0.4, "percent", "key"),
+            one("dRate", "Interest rate on new debt", 0.09, "percent", "key"),
+            one("mTax", "Tax rate for the deal", 0.25, "percent", "key"),
+            one("syn", "Yearly savings before tax", 50, "number", "key"),
+            one("fees", "Deal fees funded with debt", 60, "number", "key"),
+            S("Result"),
+            one("offer", "Offer price for each share", "={$tPrice}*(1+{$prem})"),
+            one("deal", "Equity purchase price", "={$offer}*{$tShares}", "number", "total"),
+            one("newDebt", "New debt", "={$deal}*{$cashPct}+{$fees}"),
+            one("newShares", "New shares issued", "={$deal}*(1-{$cashPct})/{$aPrice}"),
+            one("pfNi", "Combined net income", "={$aNi}+{$tNi}+({$syn}-{$newDebt}*{$dRate})*(1-{$mTax})"),
+            one("pfShares", "Combined shares", "={$aShares}+{$newShares}"),
+            one("epsAlone", "Earnings for each share before the deal", "={$aNi}/{$aShares}"),
+            one("epsPf", "Earnings for each share after the deal", "={$pfNi}/{$pfShares}", "number", "total"),
+            one("accretion", "Accretion or dilution", "={$epsPf}/{$epsAlone}-1", "percent", "total"),
+            {
+                grid: "Accretion or dilution: rows are offer premium, columns are share paid in cash",
+                id: "gridMerger",
+                corner: "Premium and cash share",
+                format: "percent",
+                x: ["{$cashPct}", [-0.4, -0.2, 0, 0.2, 0.4]],
+                y: ["{$prem}", [-0.1, -0.05, 0, 0.05, 0.1]],
+                cell: "=(({$aNi}+{$tNi}+({$syn}-({$tPrice}*(1+{y})*{$tShares}*{x}+{$fees})*{$dRate})*(1-{$mTax}))/({$aShares}+{$tPrice}*(1+{y})*{$tShares}*(1-{x})/{$aPrice}))/({$aNi}/{$aShares})-1"
+            }
+        ],
+        "Comparable Companies": [
+            { header: ["Comparable company analysis", "Share price", "Shares", "Net debt", "Revenue", "EBITDA", "Net income", "Market value", "Enterprise value", "Value to revenue", "Value to EBITDA", "Price to earnings"] },
+            S("Peer companies (replace with real figures)"),
+            peer("Peer one", 120, 50, 800, 3e3, 600, 300),
+            peer("Peer two", 80, 90, 1200, 4200, 780, 390),
+            peer("Peer three", 210, 30, 500, 2500, 560, 310),
+            peer("Peer four", 55, 160, 1500, 5100, 900, 420),
+            peer("Peer five", 95, 70, 700, 2900, 610, 330),
+            middle("Median", "MEDIAN"),
+            middle("Average", "AVERAGE"),
+            S("Company being valued"),
+            input("cRev", "Company revenue", 2e3),
+            input("cEbitda", "Company EBITDA", 400),
+            input("cNi", "Company net income", 200),
+            input("cDebt", "Company net debt", 300),
+            input("cShares", "Company shares outstanding", 40),
+            S("Implied value for each share, at the peer median"),
+            one("vRev", "Using value to revenue", "=(J8*{$cRev}-{$cDebt})/{$cShares}"),
+            one("vEbitda", "Using value to EBITDA", "=(K8*{$cEbitda}-{$cDebt})/{$cShares}", "number", "total"),
+            one("vPe", "Using price to earnings", "=L8*{$cNi}/{$cShares}")
+        ],
+        Bank: [
+            V("Bank model and valuation"),
+            S("Balance sheet"),
+            input("loans", "Gross loans", 1e4),
+            input("invest", "Investments", 3e3),
+            input("otherA", "Other assets", 1e3),
+            input("deposits", "Deposits", 11e3),
+            input("borrow", "Borrowings", 1500),
+            input("equity", "Shareholders equity", 1500),
+            one("assets", "Total assets", "={$loans}+{$invest}+{$otherA}", "number", "total"),
+            one("bchk", "Balance check", "={$assets}-{$deposits}-{$borrow}-{$equity}"),
+            S("Rates and costs"),
+            one("yLoan", "Yield on loans", 0.1, "percent", "key"),
+            one("yInv", "Yield on investments", 0.07, "percent", "key"),
+            one("cDep", "Cost of deposits", 0.05, "percent", "key"),
+            one("cBor", "Cost of borrowings", 0.08, "percent", "key"),
+            input("fee", "Fee income", 200),
+            input("bOpex", "Operating expenses of the bank", 350),
+            one("credit", "Credit cost as share of loans", 0.015, "percent", "key"),
+            one("bTax", "Bank tax rate", 0.25, "percent", "key"),
+            S("Profit"),
+            one("nii", "Net interest income", "={$loans}*{$yLoan}+{$invest}*{$yInv}-{$deposits}*{$cDep}-{$borrow}*{$cBor}", "number", "total"),
+            one("ppop", "Profit before provisions", "={$nii}+{$fee}-{$bOpex}"),
+            one("prov", "Provisions for bad loans", "={$loans}*{$credit}"),
+            one("bNi", "Bank net income", "=({$ppop}-{$prov})*(1-{$bTax})", "number", "total"),
+            S("Ratios"),
+            one("nim", "Net interest margin", "={$nii}/({$loans}+{$invest})", "percent"),
+            one("cti", "Cost to income ratio", "={$bOpex}/({$nii}+{$fee})", "percent"),
+            one("roa", "Return on assets", "={$bNi}/{$assets}", "percent"),
+            one("roe", "Return on equity", "={$bNi}/{$equity}", "percent", "total"),
+            one("ldr", "Loans to deposits", "={$loans}/{$deposits}", "percent"),
+            S("Asset quality and capital"),
+            input("gnpa", "Gross bad loans", 300),
+            input("held", "Provisions held", 200),
+            input("rwa", "Risk weighted assets", 9e3),
+            input("capital", "Regulatory capital", 1500),
+            one("gnpaR", "Gross bad loan ratio", "={$gnpa}/{$loans}", "percent"),
+            one("nnpaR", "Net bad loan ratio", "=({$gnpa}-{$held})/({$loans}-{$held})", "percent"),
+            one("pcr", "Provision coverage ratio", "={$held}/{$gnpa}", "percent"),
+            one("car", "Capital adequacy ratio", "={$capital}/{$rwa}", "percent", "total"),
+            S("Valuation"),
+            one("coe", "Bank cost of equity", 0.14, "percent", "key"),
+            one("bg", "Bank long term growth", 0.05, "percent", "key"),
+            one("pb", "Justified price to book", '=IF({$coe}>{$bg},({$roe}-{$bg})/({$coe}-{$bg}),"Growth must be below the cost of equity")', "multiple"),
+            one("bValue", "Implied equity value of the bank", "={$pb}*{$equity}", "number", "total")
+        ],
+        Insurer: [
+            V("General insurer model and valuation"),
+            S("Premiums and claims"),
+            input("gwp", "Gross written premium", 5e3),
+            input("ceded", "Premium ceded to reinsurers", 750),
+            input("upr", "Increase in unearned premium reserve", 200),
+            input("claims", "Net claims incurred", 2900),
+            input("comm", "Net commission", 300),
+            input("iOpex", "Operating expenses of the insurer", 800),
+            S("Investments and capital"),
+            input("float", "Investment assets", 8e3),
+            one("iYield", "Investment yield", 0.07, "percent", "key"),
+            one("iTax", "Insurer tax rate", 0.25, "percent", "key"),
+            input("iEquity", "Insurer shareholders equity", 2500),
+            input("asm", "Available solvency margin", 2400),
+            input("rsm", "Required solvency margin", 1200),
+            S("Profit"),
+            one("nwp", "Net written premium", "={$gwp}-{$ceded}"),
+            one("nep", "Net earned premium", "={$nwp}-{$upr}", "number", "total"),
+            one("uw", "Underwriting result", "={$nep}-{$claims}-{$comm}-{$iOpex}", "number", "total"),
+            one("iInc", "Investment income", "={$float}*{$iYield}"),
+            one("iNi", "Insurer net income", "=({$uw}+{$iInc})*(1-{$iTax})", "number", "total"),
+            S("Ratios"),
+            one("lossR", "Loss ratio", "={$claims}/{$nep}", "percent"),
+            one("expR", "Expense ratio", "=({$comm}+{$iOpex})/{$nwp}", "percent"),
+            one("combined", "Combined ratio", "={$lossR}+{$expR}", "percent", "total"),
+            one("iRoe", "Insurer return on equity", "={$iNi}/{$iEquity}", "percent", "total"),
+            one("solv", "Solvency ratio", "={$asm}/{$rsm}", "multiple"),
+            S("Valuation"),
+            one("iCoe", "Insurer cost of equity", 0.13, "percent", "key"),
+            one("ig", "Insurer long term growth", 0.06, "percent", "key"),
+            one("iPb", "Justified price to book for the insurer", '=IF({$iCoe}>{$ig},({$iRoe}-{$ig})/({$iCoe}-{$ig}),"Growth must be below the cost of equity")', "multiple"),
+            one("iValue", "Implied equity value of the insurer", "={$iPb}*{$iEquity}", "number", "total")
         ]
     };
     var CORE = ["Assumptions", "Historicals", "Revenue Schedule", "Cost Schedule", "Three Statements", "Working Capital", "PPE Schedule"];
@@ -13146,9 +13298,17 @@ var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
         three: CORE,
         dcf: __spreadArray(__spreadArray(["Executive Summary"], __read(CORE), false), ["UFCF", "WACC", "DCF", "Sensitivities"], false),
         lbo: __spreadArray(__spreadArray(["Executive Summary"], __read(CORE), false), ["UFCF", "Sources and Uses", "PPA", "Debt Schedule", "Returns"], false),
+        merger: ["Merger"],
+        comps: ["Comparable Companies"],
+        bank: ["Bank"],
+        insurer: ["Insurer"],
         full: __spreadArray(__spreadArray(["Executive Summary"], __read(CORE), false), ["UFCF", "WACC", "DCF", "Sensitivities", "Sources and Uses", "PPA", "Debt Schedule", "Returns"], false)
     };
     var PURPOSE = {
+        Merger: "Whether a deal raises or lowers earnings for each share",
+        "Comparable Companies": "Peer multiples and the value they imply",
+        Bank: "Margins, asset quality, capital and price to book",
+        Insurer: "Loss, expense and combined ratios, solvency and value",
         "Executive Summary": "Headline results and integrity checks",
         Assumptions: "Every operating driver (yellow cells)",
         Historicals: "Three years of reported figures",
@@ -13250,6 +13410,9 @@ var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
                 });
             };
             var rows = lines.map(function (line, n) {
+                var _a2, _b, _c;
+                if (line.table)
+                    return { cells: line.table.map(function (c) { return typeof c === "string" && c.startsWith("=") ? c.replace(/#/g, n + 1) : c; }), format: line.format, style: line.style };
                 if (line.header)
                     return { cells: line.header, style: "header" };
                 if (line.section)
@@ -13259,14 +13422,14 @@ var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
                 if (line.top) {
                     var x = line.top.x;
                     var centre_1 = x[0] === 0 ? 0 : fill(x[0], 1);
-                    return { cells: __spreadArray([line.top.id === "gridIrr" ? "Exit multiple and EBITDA change" : "Rate and growth"], __read(x[1].map(function (d) { return centre_1 === 0 ? d : "=".concat(centre_1).concat(d < 0 ? d : "+".concat(d)); })), false), format: "percent", style: "gridTop" };
+                    return { cells: __spreadArray([(_a2 = line.top.corner) != null ? _a2 : "Rate and growth"], __read(x[1].map(function (d) { return centre_1 === 0 ? d : "=".concat(centre_1).concat(d < 0 ? d : "+".concat(d)); })), false), format: "percent", style: "gridTop" };
                 }
                 if (line.body) {
                     var _q = line.body, y = _q.y, cell_1 = _q.cell;
                     var top_1 = lines.findIndex(function (l) { return l.top === line.body; }) + 1;
                     var d = y[1][line.i];
                     var cells = y[1].map(function (_, j) { return fill(cell_1.replace(/\{y\}/g, "$A".concat(n + 1)).replace(/\{x\}/g, "".concat(colName(j + 1), "$").concat(top_1)), 1); });
-                    return { cells: __spreadArray(["=".concat(fill(y[0], 1)).concat(d < 0 ? d : "+".concat(d))], __read(cells), false), format: line.body.id === "gridEv" ? "number" : line.body.id === "gridIrr" ? "percent" : "number", labelFormat: line.body.id === "gridIrr" ? "multiple" : "percent", style: "gridRow" };
+                    return { cells: __spreadArray(["=".concat(fill(y[0], 1)).concat(d < 0 ? d : "+".concat(d))], __read(cells), false), format: (_b = line.body.format) != null ? _b : "number", labelFormat: (_c = line.body.labelFormat) != null ? _c : "percent", style: "gridRow" };
                 }
                 if ("v" in line)
                     return has(line.v) ? { cells: [line.label, fill(line.v, 1)], format: line.format, style: line.style } : null;
@@ -14275,7 +14438,7 @@ var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
             wrap.append(el("input", "", { id: id, placeholder: placeholder, style: "width:100%;min-height:36px" }));
             return wrap;
         };
-        show(field("sOut", "Result to watch (cell or line name)", "B16 or Value per share"), field("sA", "First input cell", "B3"), field("sB", "Second input cell (optional)", "B4"), button("Run", runSensitivity, "primary"), el("p", "The full valuation model already has a live sensitivity grid at the bottom of its Valuation sheet."));
+        show(field("sOut", "Result to watch (cell or line name)", "B16 or Value per share"), field("sA", "First input cell", "B3"), field("sB", "Second input cell (optional)", "B4"), button("Run", runSensitivity, "primary"), el("p", "The complete model pack also has live sensitivity grids on its Sensitivities sheet."));
     }
     function runSensitivity() {
         return __async(this, null, function () {
@@ -14660,7 +14823,14 @@ var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
         }
         finally { if (e_1) throw e_1.error; }
     }
-    $("tool").onchange = function () { return $("tool").value === "datatable" ? sensitivityForm() : toolForm($("tool").value); };
+    $("tool").onchange = function () {
+        var id = $("tool").value;
+        $("tool").value = "";
+        if (id === "datatable")
+            sensitivityForm();
+        else if (id)
+            toolForm(id);
+    };
     document.querySelectorAll("[data-build]").forEach(function (b) {
         b.onclick = function () { return build(b.dataset.build); };
     });

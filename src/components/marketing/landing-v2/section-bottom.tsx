@@ -429,6 +429,11 @@ export function LandingFooter() {
       <div className="mx-auto max-w-6xl text-sm text-[#6b6b6b]">
         <p className="font-semibold text-[#141414]">Research tools for Indian markets</p>
         <p className="mt-2">Data can be delayed · Research only, never investment advice</p>
+        <p className="mt-2">
+          <a href="/excel" className="underline underline-offset-4 hover:text-[#141414]">
+            Download Model Studio, our free Excel add-in
+          </a>
+        </p>
         <p className="mt-4 font-semibold text-[#141414]">Jump to section:</p>
         <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
           {jumps.map((j) => (
