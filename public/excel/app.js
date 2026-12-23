@@ -2,6 +2,7 @@
 import { analyze, audit, colName, colorOf, findRow, nudges, plan, steps } from "./engine.js";
 import { buildTemplates } from "./templates.js";
 import { TOOLS, parseRange, toolFor } from "./functions.js";
+import { cleanSymbol, companyModel, companySheets, fetchCompany, fetchMarket, marketSheet } from "./data.js";
 import { comment, explainCell, readBook } from "./explain.js";
 
 const $ = (id) => document.getElementById(id);
@@ -131,49 +132,141 @@ async function build(kind) {
     sheets.load("items/name");
     await ctx.sync();
     const made = buildTemplates(kind, sheets.items.map((s) => s.name));
-    const added = made.map((t) => ({ t, sheet: sheets.add(t.name) }));
-    for (const { t, sheet } of added) {
-      const width = Math.max(2, ...t.rows.map((r) => r.cells.length));
-      const at = (col, row) => sheet.getRange(`${colName(col)}${row}`);
-      const all = sheet.getRange(`A1:${colName(width - 1)}${t.rows.length}`);
-      all.formulas = t.rows.map((r) => Array.from({ length: width }, (_, c) => r.cells[c] ?? ""));
-      all.format.font.name = "Google Sans";
-      t.rows.forEach((row, i) => {
-        const line = sheet.getRange(`A${i + 1}:${colName(width - 1)}${i + 1}`);
-        if (row.style === "header") {
-          line.format.fill.color = FILL.header;
-          line.format.font.color = "#FFFFFF";
-          line.format.font.bold = true;
-          return;
-        }
-        if (["section", "total", "gridTop"].includes(row.style)) {
-          line.format.fill.color = FILL[row.style];
-          line.format.font.bold = true;
-        }
-        if (row.legend) {
-          if (row.legend.color) at(0, i + 1).format.font.color = row.legend.color;
-          if (row.legend.fill) at(0, i + 1).format.fill.color = row.legend.fill;
-        }
-        if (row.style === "text" || row.style === "section") return;
-        if (row.labelFormat) at(0, i + 1).numberFormat = [[FORMATS[row.labelFormat]]];
-        row.cells.forEach((cell, c) => {
-          if (c === 0 && row.style !== "gridRow") return;
-          const color = colorOf(cell);
-          if (!color) return;
-          const target = at(c, i + 1);
-          target.format.font.color = color;
-          target.numberFormat = [[FORMATS[row.format] ?? FORMATS.number]];
-          if (row.style === "key") target.format.fill.color = FILL.key;
-        });
-      });
-      setWidth(sheet.getRange("A:A"), t.name.startsWith("Cover") ? 160 : 290);
-      setWidth(sheet.getRange(`B:${colName(width - 1)}`), t.name.startsWith("Cover") ? 320 : 85);
-    }
-    added[0].sheet.activate();
+    const first = writeSheets(ctx, made);
+    first.activate();
     await ctx.sync();
     say(`Added ${made.length} sheets. Blue numbers are inputs, yellow cells are the key assumptions.`);
   });
   await refreshNudges();
+}
+
+/** Adds and formats the sheets. Returns the first one. */
+function writeSheets(ctx, made) {
+  const sheets = ctx.workbook.worksheets;
+  const added = made.map((t) => ({ t, sheet: sheets.add(t.name) }));
+  for (const { t, sheet } of added) {
+    const width = Math.max(2, ...t.rows.map((r) => r.cells.length));
+    const at = (col, row) => sheet.getRange(`${colName(col)}${row}`);
+    const all = sheet.getRange(`A1:${colName(width - 1)}${t.rows.length}`);
+    all.formulas = t.rows.map((r) => Array.from({ length: width }, (_, c) => r.cells[c] ?? ""));
+    all.format.font.name = "Google Sans";
+    t.rows.forEach((row, i) => {
+      const line = sheet.getRange(`A${i + 1}:${colName(width - 1)}${i + 1}`);
+      if (row.style === "header") {
+        line.format.fill.color = FILL.header;
+        line.format.font.color = "#FFFFFF";
+        line.format.font.bold = true;
+        return;
+      }
+      if (["section", "total", "gridTop"].includes(row.style)) {
+        line.format.fill.color = FILL[row.style];
+        line.format.font.bold = true;
+      }
+      if (row.legend) {
+        if (row.legend.color) at(0, i + 1).format.font.color = row.legend.color;
+        if (row.legend.fill) at(0, i + 1).format.fill.color = row.legend.fill;
+      }
+      if (row.style === "text" || row.style === "section") return;
+      if (row.labelFormat) at(0, i + 1).numberFormat = [[FORMATS[row.labelFormat]]];
+      row.cells.forEach((cell, c) => {
+        if (c === 0 && row.style !== "gridRow") return;
+        const color = colorOf(cell);
+        if (!color) return;
+        const target = at(c, i + 1);
+        target.format.font.color = color;
+        target.numberFormat = [[FORMATS[row.format] ?? FORMATS.number]];
+        if (row.style === "key") target.format.fill.color = FILL.key;
+      });
+    });
+    setWidth(sheet.getRange("A:A"), t.name.startsWith("Cover") ? 160 : 290);
+    setWidth(sheet.getRange(`B:${colName(width - 1)}`), t.name.startsWith("Cover") ? 320 : 85);
+  }
+  return added[0].sheet;
+}
+
+const symbolInput = () => {
+  const symbol = cleanSymbol($("symbol").value);
+  if (!symbol) say("Type the share symbol used on the National Stock Exchange, for example RELIANCE.", "bad");
+  return symbol;
+};
+
+async function loadCompany() {
+  const symbol = symbolInput();
+  if (!symbol) return;
+  say(`Getting ${symbol} from Market Intelligence. This can take a minute.`);
+  let company;
+  try {
+    company = await fetchCompany(symbol);
+  } catch (e) {
+    return say(e.message, "bad");
+  }
+  const { fin, quote, macro } = company;
+  await excel(async (ctx) => {
+    const sheets = ctx.workbook.worksheets;
+    sheets.load("items/name");
+    await ctx.sync();
+    const taken = sheets.items.map((s) => s.name);
+    const free = (base) => {
+      let name = base;
+      for (let i = 2; taken.some((t) => t.toLowerCase() === name.toLowerCase()); i++) name = `${base} ${i}`;
+      taken.push(name);
+      return name;
+    };
+    const model = companyModel(fin, quote, macro, free("MI Model Feed"));
+    const raw = companySheets(fin, quote, macro).map((s) => ({ ...s, name: free(s.name) }));
+    const made = buildTemplates(model.kind, taken, { ...model, company: `${fin.companyName} (${fin.symbol})` });
+    const first = writeSheets(ctx, made.concat(model.sheets, raw));
+    first.activate();
+    await ctx.sync();
+    say(`Added ${made.length + model.sheets.length + raw.length} sheets for ${fin.companyName}. Model inputs link to the MI Model Feed sheet. Check the yellow assumptions before using any value.`);
+  });
+  await refreshNudges();
+}
+
+// Updates price and macro figures in place, matched by label, so model links and typed assumptions stay.
+async function refreshData() {
+  const symbol = symbolInput();
+  if (!symbol) return;
+  say("Refreshing price and macro data.");
+  const { quote, macro } = await fetchMarket(symbol);
+  if (!quote && !macro) return say("Market Intelligence data is unavailable. Nothing was changed.", "bad");
+  const fresh = marketSheet(symbol, quote, macro);
+  await excel(async (ctx) => {
+    const sheets = ctx.workbook.worksheets;
+    sheets.load("items/name");
+    await ctx.sync();
+    const targets = sheets.items.filter((s) => s.name.startsWith(fresh.name));
+    const columns = targets.map((s) => sheets.getItem(s.name).getRange("A1:A120").load("values"));
+    const feeds = sheets.items.filter((s) => s.name.startsWith("MI Model Feed")).map((s) => sheets.getItem(s.name).getRange("A1:B80").load("values"));
+    await ctx.sync();
+    let count = 0;
+    targets.forEach((s, i) => {
+      const labels = columns[i].values.map((r) => r[0]);
+      if (!labels.some((l) => String(l).startsWith(`${symbol} share price`))) return;
+      const sheet = sheets.getItem(s.name);
+      for (const row of fresh.rows) {
+        const at = labels.indexOf(row.cells[0]);
+        if (at < 1 || row.cells.length < 4 || row.cells[1] === "") continue;
+        sheet.getRange(`B${at + 1}:D${at + 1}`).values = [row.cells.slice(1)];
+        count++;
+      }
+    });
+    if (!count) return say(`No ${symbol} data sheet found. Use Build company model first.`, "bad");
+    // The model reads price, market value and bond yield from the feed sheet, so those are updated too.
+    const price = fresh.rows[1].cells[1];
+    const yieldPct = fresh.rows[2].cells[1];
+    feeds.forEach((range) => {
+      if (!String(range.values[0][0]).endsWith(` for ${symbol}`)) return;
+      const value = (label) => range.values.findIndex((r) => r[0] === label);
+      const set = (label, v) => { const at = value(label); if (at >= 0 && v !== "") range.getCell(at, 1).values = [[v]]; };
+      set("Current share price (rupees)", price);
+      set("Risk free rate", yieldPct === "" ? "" : yieldPct / 100);
+      const shares = value("Shares outstanding (crore)");
+      if (shares >= 0 && price !== "") set("Market value of equity", range.values[shares][1] * price);
+    });
+    await ctx.sync();
+    say(`Updated ${count} figures for ${symbol}. Share price is as of ${fresh.rows[1].cells[3]}.`);
+  });
 }
 
 // Recolour any existing sheet to the font colour standard. Fills and values are left as they are.
@@ -386,6 +479,8 @@ $("sens").onclick = sensitivityForm;
 $("analyse").onclick = analyse;
 $("colour").onclick = applyColours;
 $("explain").onclick = explain;
+$("load").onclick = loadCompany;
+$("refresh").onclick = refreshData;
 $("cmd").onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); preview(); } };
 
 window.Office?.onReady(() => {
