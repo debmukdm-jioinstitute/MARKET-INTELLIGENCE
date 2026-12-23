@@ -1,6 +1,7 @@
 // Excel glue for the task pane. All decisions live in engine.js and templates.js.
 import { analyze, audit, colName, findRow, nudges, plan, steps } from "./engine.js";
 import { buildTemplates } from "./templates.js";
+import { comment, explainCell, readBook } from "./explain.js";
 
 const $ = (id) => document.getElementById(id);
 const history = []; // [{ sheet, cells: [{ r, c, f }] }] previous contents, for undo
@@ -13,9 +14,16 @@ function show(...nodes) { $("out").replaceChildren(...nodes); }
 const say = (text, cls = "") => show(el("p", text, { className: cls }));
 const button = (text, onclick, className = "") => el("button", text, { onclick, className });
 
+// Excel 2016 without updates only has ExcelApi 1.1; newer calls are skipped there.
+const supports = (v) => window.Office?.context?.requirements?.isSetSupported("ExcelApi", v) ?? true;
+const usedRange = (sheet) => (supports("1.2") ? sheet.getUsedRange(true) : sheet.getUsedRange());
+function setWidth(range, width) {
+  if (supports("1.2")) range.format.columnWidth = width;
+}
+
 // Every Excel action goes through here so failures are always shown to the user.
 async function excel(work) {
-  if (!window.Excel) return say("Open this panel from inside Microsoft Excel to use it.", "bad");
+  if (!window.Excel || !supports("1.1")) return say("Open this panel inside Microsoft Excel 2016 or later to use it.", "bad");
   try {
     return await window.Excel.run(work);
   } catch (e) {
@@ -25,7 +33,7 @@ async function excel(work) {
 
 async function readSheet(ctx) {
   const sheet = ctx.workbook.worksheets.getActiveWorksheet();
-  const used = sheet.getUsedRange(true);
+  const used = usedRange(sheet);
   sheet.load("name");
   used.load("values,formulas,formulasR1C1,rowIndex,columnIndex");
   await ctx.sync();
@@ -130,8 +138,8 @@ async function build(kind) {
         values.numberFormat = [Array(width - 1).fill(row.format === "percent" ? "0.0%" : NUMBER)];
         if (row.style === "input") values.format.font.color = "#174EA6";
       });
-      sheet.getRange("A:A").format.columnWidth = 300;
-      sheet.getRange(`B:${colName(width - 1)}`).format.columnWidth = 80;
+      setWidth(sheet.getRange("A:A"), 300);
+      setWidth(sheet.getRange(`B:${colName(width - 1)}`), 80);
     }
     added.at(-1).sheet.activate();
     await ctx.sync();
@@ -206,10 +214,67 @@ async function runSensitivity() {
     range.values = table;
     range.format.font.name = "Google Sans";
     report.getRange("A1").values = [[`${cells[0]} on ${sheet.name}. Snapshot values: run again after changing the model.`]];
-    report.getRange("A:A").format.columnWidth = 180;
+    setWidth(report.getRange("A:A"), 180);
     report.activate();
     await ctx.sync();
     say(`Sensitivity written to the new sheet ${name}. Your inputs are restored.`);
+  });
+}
+
+async function loadBook(ctx) {
+  const sheets = ctx.workbook.worksheets;
+  sheets.load("items/name");
+  await ctx.sync();
+  // Our own report sheets are not part of the model.
+  const parts = sheets.items.filter((s) => !/^(Analysis|Sensitivity)( \d+)?$/.test(s.name)).map((s) => ({ name: s.name, used: usedRange(s) }));
+  parts.forEach((p) => p.used.load("values,formulas,formulasR1C1,rowIndex,columnIndex"));
+  await ctx.sync();
+  return readBook(parts.filter((p) => p.used.values.some((row) => row.some((v) => v !== ""))).map(({ name, used }) => ({ name, grid: { values: used.values, formulas: used.formulas, formulasR1C1: used.formulasR1C1, row0: used.rowIndex, col0: used.columnIndex } })));
+}
+
+async function analyse() {
+  await excel(async (ctx) => {
+    const notes = comment(await loadBook(ctx));
+    const list = el("ul", "");
+    for (const n of notes) list.append(el("li", `${n.section}: ${n.text}`, { className: n.level === "warn" ? "bad" : "" }));
+    show(el("p", "Model commentary"), list, button("Write to a new sheet", () => writeReport(notes), "primary"));
+  });
+}
+
+async function writeReport(notes) {
+  await excel(async (ctx) => {
+    const sheets = ctx.workbook.worksheets;
+    sheets.load("items/name");
+    await ctx.sync();
+    const taken = new Set(sheets.items.map((s) => s.name.toLowerCase()));
+    let name = "Analysis";
+    for (let i = 2; taken.has(name.toLowerCase()); i++) name = `Analysis ${i}`;
+    const report = sheets.add(name);
+    const rows = [["Section", "Type", "Comment"], ...notes.map((n) => [n.section, n.level === "warn" ? "Check this" : "Note", n.text])];
+    const range = report.getRange(`A1:C${rows.length}`);
+    range.values = rows;
+    range.format.font.name = "Google Sans";
+    range.format.wrapText = true;
+    const head = report.getRange("A1:C1");
+    head.format.fill.color = FILL.header;
+    head.format.font.color = "#FFFFFF";
+    head.format.font.bold = true;
+    setWidth(report.getRange("A:B"), 90);
+    setWidth(report.getRange("C:C"), 480);
+    report.activate();
+    await ctx.sync();
+    say(`Commentary written to the new sheet ${name}. It is a snapshot: run again after changing the model.`);
+  });
+}
+
+async function explain() {
+  await excel(async (ctx) => {
+    const sheet = ctx.workbook.worksheets.getActiveWorksheet();
+    const cell = ctx.workbook.getSelectedRange();
+    sheet.load("name");
+    cell.load("rowIndex,columnIndex");
+    const book = await loadBook(ctx);
+    say(explainCell(book, sheet.name, cell.rowIndex, cell.columnIndex));
   });
 }
 
@@ -219,6 +284,8 @@ $("preview").onclick = preview;
 $("check").onclick = check;
 $("undo").onclick = undo;
 $("sens").onclick = sensitivityForm;
+$("analyse").onclick = analyse;
+$("explain").onclick = explain;
 $("cmd").onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); preview(); } };
 
 window.Office?.onReady(() => {

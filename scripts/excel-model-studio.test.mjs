@@ -1,6 +1,10 @@
+import { readFileSync } from "node:fs";
+import { parse } from "acorn";
 import { describe, expect, it } from "vitest";
+import { bundle, OUTPUT } from "./build-excel-addin.mjs";
 import { analyze, audit, colName, nudges, plan } from "../public/excel/engine.js";
 import { buildTemplates } from "../public/excel/templates.js";
+import { comment, explainCell, readBook } from "../public/excel/explain.js";
 
 // Minimal evaluator for the formulas the templates emit.
 function book(sheets) {
@@ -105,4 +109,57 @@ describe("templates", () => {
     const values = three.rows.map((r) => Array.from({ length: 7 }, (_, c) => (r.cells[c] === undefined ? "" : r.style === "header" || c === 0 || r.cells[c] === "" ? r.cells[c] : get(three.name, colName(c) + (three.rows.indexOf(r) + 1)))));
     expect(audit(analyze(gridOf(values))).length).toBe(0);
   });
+});
+
+// Standard valuation cases: same linked template, different assumptions.
+function valuation(inputs = {}) {
+  const sheets = buildTemplates("dcf");
+  const [three, , val] = sheets;
+  for (const [key, v] of Object.entries(inputs)) {
+    if (key === "g") val.rows[2].cells[1] = v;
+    else if (key === "rev0") three.rows[three.rowOf.rev - 1].cells[1] = v;
+    else if (key === "rateOfGrowth") three.rows[three.rowOf.g - 1].cells.fill(v, 2);
+    else three.rows[three.rowOf[key] - 1].cells.fill(v, 2);
+  }
+  const get = book(sheets);
+  return readBook(sheets.map((s) => {
+    const width = Math.max(...s.rows.map((r) => r.cells.length));
+    const formulas = s.rows.map((r) => Array.from({ length: width }, (_, c) => r.cells[c] ?? ""));
+    const values = formulas.map((row, r) => row.map((f, c) => (typeof f === "string" && f.startsWith("=") ? get(s.name, colName(c) + (r + 1)) : f)));
+    return { name: s.name, grid: gridOf(values, formulas) };
+  }));
+}
+const warnings = (inputs) => comment(valuation(inputs)).filter((c) => c.level === "warn").map((c) => c.text).join(" | ");
+const everything = (inputs) => comment(valuation(inputs)).map((c) => c.text).join(" | ");
+
+describe("commentary on standard valuation cases", () => {
+  it("stable company: reads growth, discount rate, terminal value and value per share", () => {
+    const text = everything({});
+    for (const part of [/10\.0% compound/, /cost of capital is/, /from the terminal value/, /Value per share is/]) expect(text).toMatch(part);
+    expect(text).not.toMatch(/Not found by name/);
+  });
+  it("flags hyper growth", () => expect(warnings({ rateOfGrowth: 0.35 })).toMatch(/above 20% a year/));
+  it("loss making", () => expect(warnings({ cogsPct: 0.9 })).toMatch(/negative/));
+  it("capital heavy", () => expect(warnings({ capexPct: 0.45 })).toMatch(/Free cash flow|Cash turns negative/));
+  it("under-investment with growth", () => expect(warnings({ capexPct: 0.01 })).toMatch(/less than depreciation/));
+  it("impossible terminal growth", () => expect(warnings({ g: 0.2 })).toMatch(/meaningless/));
+  it("reads a differently labelled model", () => {
+    const grid = gridOf([["Item", "FY2027F", "FY2028F"], ["Net sales", 100, 150], ["FCFF", 10, -5], ["Discount rate", 0.11, ""], ["Terminal growth", 0.05, ""]]);
+    const text = comment(readBook([{ name: "DCF", grid }])).map((c) => c.text).join(" ");
+    expect(text).toMatch(/50\.0% compound/);
+    expect(text).toMatch(/negative in 1 of 2/);
+    expect(text).toMatch(/Not found by name.*enterprise value/);
+  });
+  it("explains a cell in words", () => {
+    const b = valuation();
+    const row = b[0].model.rows.find((r) => r.name === "Revenue").r;
+    expect(explainCell(b, "Three Statement", row, 2)).toMatch(/^Revenue \(FY2027F\) = \[Revenue \(FY2026A\)\] × \(1 \+ \[Revenue growth \(FY2027F\)\]\)/);
+    expect(explainCell(b, "Valuation", 4, 1)).toMatch(/\[Three Statement: Debt \(FY2026A\)\]/);
+  });
+});
+
+describe("old Excel build", () => {
+  const built = readFileSync(OUTPUT, "utf8");
+  it("is current: rebuild with node scripts/build-excel-addin.mjs", async () => expect(built).toBe(await bundle()), 60000);
+  it("is plain ECMAScript 5, which Internet Explorer 11 can read", () => expect(() => parse(built, { ecmaVersion: 5 })).not.toThrow());
 });
