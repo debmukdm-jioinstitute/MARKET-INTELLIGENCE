@@ -3800,7 +3800,7 @@ var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
             fails(function () {
                 $location = globalThis2.location;
             });
-            var run = function (id) {
+            var run2 = function (id) {
                 if (hasOwn(queue, id)) {
                     var fn = queue[id];
                     delete queue[id];
@@ -3809,11 +3809,11 @@ var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
             };
             var runner = function (id) {
                 return function () {
-                    run(id);
+                    run2(id);
                 };
             };
             var eventListener = function (event) {
-                run(event.data);
+                run2(event.data);
             };
             var globalPostMessageDefer = function (id) {
                 globalThis2.postMessage(String2(id), $location.protocol + "//" + $location.host);
@@ -3856,7 +3856,7 @@ var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
                     defer = function (id) {
                         html.appendChild(createElement("script"))[ONREADYSTATECHANGE] = function () {
                             html.removeChild(this);
-                            run(id);
+                            run2(id);
                         };
                     };
                 }
@@ -13829,6 +13829,10 @@ var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
         xhr.onerror = xhr.ontimeout = function () { return reject(new Error("Could not reach Market Intelligence. Check your connection.")); };
         xhr.send();
     }); };
+    var searchCompanies = function (query) { return getJson("/api/search/unified?q=".concat(encodeURIComponent(query))).then(function (body) {
+        var _a2;
+        return ((_a2 = body.symbols) != null ? _a2 : []).filter(function (s) { return s.market === "IN"; });
+    }); };
     var fetchMarket = function (symbol) { return Promise.all([
         getJson("/api/feeds/quotes/".concat(encodeURIComponent(symbol))).catch(function () { return null; }),
         getJson("/api/macro/india").catch(function () { return null; })
@@ -14459,6 +14463,50 @@ var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
         if (className === void 0) { className = ""; }
         return el("button", text2, { onclick: onclick, className: className });
     };
+    function status(message, cls) {
+        if (cls === void 0) { cls = ""; }
+        $("status").textContent = message;
+        $("status").className = cls;
+    }
+    var running = false;
+    function run(label, work) {
+        return __async(this, null, function () {
+            var e_16;
+            return __generator(this, function (_q) {
+                switch (_q.label) {
+                    case 0:
+                        if (running)
+                            return [2];
+                        running = true;
+                        document.body.className = "busy";
+                        if (!$("out").querySelector("input"))
+                            show();
+                        status("".concat(label, ": working..."));
+                        _q.label = 1;
+                    case 1:
+                        _q.trys.push([1, 3, 4, 5]);
+                        return [4, work()];
+                    case 2:
+                        _q.sent();
+                        if ($("out").querySelector(".bad:not(li):not([data-note])"))
+                            status("".concat(label, ": not completed. See the message below."), "bad");
+                        else
+                            status("".concat(label, ": done."));
+                        return [3, 5];
+                    case 3:
+                        e_16 = _q.sent();
+                        status("".concat(label, ": not completed."), "bad");
+                        say(e_16.message, "bad");
+                        return [3, 5];
+                    case 4:
+                        running = false;
+                        document.body.className = "";
+                        return [7];
+                    case 5: return [2];
+                }
+            });
+        });
+    }
     var supports = function (v) {
         var _a2, _b, _c, _d;
         return (_d = (_c = (_b = (_a2 = window.Office) == null ? void 0 : _a2.context) == null ? void 0 : _b.requirements) == null ? void 0 : _c.isSetSupported("ExcelApi", v)) != null ? _d : true;
@@ -14470,7 +14518,7 @@ var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
     }
     function excel(work) {
         return __async(this, null, function () {
-            var e_16;
+            var e_17;
             return __generator(this, function (_q) {
                 switch (_q.label) {
                     case 0:
@@ -14482,8 +14530,8 @@ var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
                         return [4, window.Excel.run(work)];
                     case 2: return [2, _q.sent()];
                     case 3:
-                        e_16 = _q.sent();
-                        say("Excel could not do that: ".concat(e_16.message), "bad");
+                        e_17 = _q.sent();
+                        say("Excel could not do that: ".concat(e_17.message), "bad");
                         return [3, 4];
                     case 4: return [2];
                 }
@@ -14578,14 +14626,16 @@ var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
                                             if (p.kind === "ask") {
                                                 return [2, show.apply(void 0, __spreadArray([el("p", p.question)], __read(p.options.map(function (o) { return button(o.label, function () {
                                                         $("cmd").value = o.command;
-                                                        preview();
+                                                        doPreview();
                                                     }, "choice"); })), false))];
                                             }
                                             list = el("ul", "");
                                             list.append.apply(list, __spreadArray([], __read(p.cells.map(function (c) { return el("li", "".concat(a1(c.r, c.c), ": ").concat(typeof c.f === "number" && c.f !== 0 && Math.abs(c.f) < 1 ? "".concat(+(c.f * 100).toFixed(4), "%") : c.f)); })), false));
                                             note2 = p.overwrite ? el("p", "This replaces ".concat(p.overwrite, " filled cell").concat(p.overwrite > 1 ? "s" : "", "."), { className: "bad" }) : "";
+                                            if (note2)
+                                                note2.setAttribute("data-note", "");
                                             name = sheet.name;
-                                            show(el("p", p.title), list, note2, button("Apply", function () { return write(name, p.cells); }, "primary"), " ", button("Cancel", function () { return show(); }));
+                                            show(el("p", p.title), list, note2, button("Apply", function () { return run("Apply", function () { return write(name, p.cells); }); }, "primary"), " ", button("Cancel", function () { return show(); }));
                                             return [2];
                                     }
                                 });
@@ -14597,13 +14647,14 @@ var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
             });
         });
     }
+    var doPreview = function () { return run("Preview formulas", preview); };
     function check() {
         return __async(this, null, function () {
             return __generator(this, function (_q) {
                 switch (_q.label) {
                     case 0: return [4, excel(function (ctx) { return __async(null, null, function () {
                             var _q, sheet, model, issues, name, list, _loop_11, _r, _s, issue;
-                            var e_17, _t;
+                            var e_18, _t;
                             return __generator(this, function (_u) {
                                 switch (_u.label) {
                                     case 0: return [4, readSheet(ctx)];
@@ -14617,7 +14668,7 @@ var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
                                         _loop_11 = function (issue) {
                                             var item = el("li", "".concat(issue.cell, ": ").concat(issue.message, " "));
                                             if (issue.fix)
-                                                item.append(button("Fix", function () { return write(name, [issue.fix]); }));
+                                                item.append(button("Fix", function () { return run("Fix", function () { return write(name, [issue.fix]); }); }));
                                             list.append(item);
                                         };
                                         try {
@@ -14626,12 +14677,12 @@ var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
                                                 _loop_11(issue);
                                             }
                                         }
-                                        catch (e_17_1) { e_17 = { error: e_17_1 }; }
+                                        catch (e_18_1) { e_18 = { error: e_18_1 }; }
                                         finally {
                                             try {
                                                 if (_s && !_s.done && (_t = _r.return)) _t.call(_r);
                                             }
-                                            finally { if (e_17) throw e_17.error; }
+                                            finally { if (e_18) throw e_18.error; }
                                         }
                                         show(el("p", "".concat(issues.length, " problem").concat(issues.length > 1 ? "s" : "", " found. Nothing changes until you press Fix.")), list);
                                         return [2];
@@ -14656,7 +14707,7 @@ var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
                             return [2, say("Nothing to undo in this session.")];
                         return [4, excel(function (ctx) { return __async(null, null, function () {
                                 var sheet, _q, _r, _s, r, c, f;
-                                var e_18, _t;
+                                var e_19, _t;
                                 return __generator(this, function (_u) {
                                     switch (_u.label) {
                                         case 0:
@@ -14674,12 +14725,12 @@ var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
                                                     sheet.getRange(a1(r, c)).formulas = [[f]];
                                                 }
                                             }
-                                            catch (e_18_1) { e_18 = { error: e_18_1 }; }
+                                            catch (e_19_1) { e_19 = { error: e_19_1 }; }
                                             finally {
                                                 try {
                                                     if (_r && !_r.done && (_t = _q.return)) _t.call(_q);
                                                 }
-                                                finally { if (e_18) throw e_18.error; }
+                                                finally { if (e_19) throw e_19.error; }
                                             }
                                             return [4, ctx.sync()];
                                         case 3:
@@ -14696,9 +14747,10 @@ var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
             });
         });
     }
+    var nudgeTimer;
     function refreshNudges() {
         return __async(this, null, function () {
-            var e_19;
+            var e_20;
             return __generator(this, function (_q) {
                 switch (_q.label) {
                     case 0:
@@ -14720,7 +14772,7 @@ var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
                                                 $("cmd").focus();
                                             }); })), false));
                                             if (!$("nudge").children.length)
-                                                $("nudge").append(el("span", "Nothing waiting. Try Check the sheet or Sensitivity analysis."));
+                                                $("nudge").append(el("span", "No empty model lines on this sheet. Try Check the sheet, or build a template."));
                                             return [2];
                                     }
                                 });
@@ -14729,7 +14781,7 @@ var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
                         _q.sent();
                         return [3, 4];
                     case 3:
-                        e_19 = _q.sent();
+                        e_20 = _q.sent();
                         $("nudge").replaceChildren(el("span", "Open a sheet with labelled rows, or build a template."));
                         return [3, 4];
                     case 4: return [2];
@@ -14775,7 +14827,11 @@ var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
         });
     }
     function writeSheets(ctx, made) {
-        var e_20, _q;
+        var e_21, _q;
+        if (supports("1.6"))
+            ctx.workbook.application.suspendApiCalculationUntilNextSync();
+        if (supports("1.9"))
+            ctx.workbook.application.suspendScreenUpdatingUntilNextSync();
         var sheets = ctx.workbook.worksheets;
         var added = made.map(function (t) { return ({ t: t, sheet: sheets.add(t.name) }); });
         var _loop_12 = function (t, sheet) {
@@ -14832,12 +14888,12 @@ var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
                 _loop_12(t, sheet);
             }
         }
-        catch (e_20_1) { e_20 = { error: e_20_1 }; }
+        catch (e_21_1) { e_21 = { error: e_21_1 }; }
         finally {
             try {
                 if (added_1_1 && !added_1_1.done && (_q = added_1.return)) _q.call(added_1);
             }
-            finally { if (e_20) throw e_20.error; }
+            finally { if (e_21) throw e_21.error; }
         }
         return added[0].sheet;
     }
@@ -14847,15 +14903,56 @@ var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
             say("Type the share symbol used on the National Stock Exchange, for example RELIANCE.", "bad");
         return symbol;
     };
+    var searchTimer;
+    function suggest() {
+        var query = $("symbol").value.trim();
+        var list = $("matches");
+        clearTimeout(searchTimer);
+        list.replaceChildren();
+        if (query.length < 2)
+            return;
+        searchTimer = setTimeout(function () { return __async(null, null, function () {
+            var hits, e_22;
+            return __generator(this, function (_q) {
+                switch (_q.label) {
+                    case 0:
+                        _q.trys.push([0, 2, , 3]);
+                        return [4, searchCompanies(query)];
+                    case 1:
+                        hits = _q.sent();
+                        return [3, 3];
+                    case 2:
+                        e_22 = _q.sent();
+                        hits = e_22.message;
+                        return [3, 3];
+                    case 3:
+                        if (query !== $("symbol").value.trim())
+                            return [2];
+                        if (typeof hits === "string")
+                            return [2, list.replaceChildren(el("p", hits, { className: "bad" }))];
+                        if (!hits.length)
+                            return [2, list.replaceChildren(el("p", "No listed company found."))];
+                        list.replaceChildren.apply(list, __spreadArray([], __read(hits.map(function (s) { return button("".concat(s.name, " (").concat(s.symbol, ")"), function () {
+                            $("symbol").value = s.symbol;
+                            list.replaceChildren();
+                        }, "choice"); })), false));
+                        return [2];
+                }
+            });
+        }); }, 300);
+    }
     function loadCompany() {
         return __async(this, null, function () {
-            var symbol, company, e_21;
+            var symbol, listed, company, e_23;
             return __generator(this, function (_q) {
                 switch (_q.label) {
                     case 0:
                         symbol = symbolInput();
                         if (!symbol)
                             return [2];
+                        listed = __spreadArray([], __read($("matches").querySelectorAll("button")), false);
+                        if (listed.length && !listed.some(function (b) { return b.textContent.endsWith("(".concat(symbol, ")")); }))
+                            return [2, say("Pick a company from the list under the box first.", "bad")];
                         say("Getting ".concat(symbol, " from Market Intelligence. This can take a minute."));
                         _q.label = 1;
                     case 1:
@@ -14865,8 +14962,8 @@ var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
                         company = _q.sent();
                         return [3, 4];
                     case 3:
-                        e_21 = _q.sent();
-                        return [2, say(e_21.message, "bad")];
+                        e_23 = _q.sent();
+                        return [2, say(e_23.message, "bad")];
                     case 4: return [4, addCompany(company)];
                     case 5:
                         _q.sent();
@@ -15003,7 +15100,7 @@ var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
                                             _q.sent();
                                             count = 0;
                                             targets.forEach(function (s, i) {
-                                                var e_22, _q;
+                                                var e_24, _q;
                                                 var labels = columns[i].values.map(function (r) { return r[0]; });
                                                 if (!labels.some(function (l) { return String(l).startsWith("".concat(symbol, " share price")); }))
                                                     return;
@@ -15018,12 +15115,12 @@ var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
                                                         count++;
                                                     }
                                                 }
-                                                catch (e_22_1) { e_22 = { error: e_22_1 }; }
+                                                catch (e_24_1) { e_24 = { error: e_24_1 }; }
                                                 finally {
                                                     try {
                                                         if (_s && !_s.done && (_q = _r.return)) _q.call(_r);
                                                     }
-                                                    finally { if (e_22) throw e_22.error; }
+                                                    finally { if (e_24) throw e_24.error; }
                                                 }
                                             });
                                             if (!count)
@@ -15104,7 +15201,7 @@ var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
             wrap.append(el("input", "", { id: id, placeholder: placeholder, style: "width:100%;min-height:36px" }));
             return wrap;
         };
-        show(field("sOut", "Result to watch (cell or line name)", "B16 or Value per share"), field("sA", "First input cell", "B3"), field("sB", "Second input cell (optional)", "B4"), button("Run", runSensitivity, "primary"), el("p", "The complete model pack also has live sensitivity grids on its Sensitivities sheet."));
+        show(field("sOut", "Result to watch (cell or line name)", "B16 or Value per share"), field("sA", "First input cell", "B3"), field("sB", "Second input cell (optional)", "B4"), button("Run", function () { return run("Sensitivity analysis", runSensitivity); }, "primary"), el("p", "The complete model pack also has live sensitivity grids on its Sensitivities sheet."));
     }
     function runSensitivity() {
         return __async(this, null, function () {
@@ -15116,8 +15213,8 @@ var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
                         if (!out || !inA)
                             return [2];
                         return [4, excel(function (ctx) { return __async(null, null, function () {
-                                var _a2, _q, sheet, model, toCell, cells, output, inputs, bases, _r, xs, ys, grid, xs_1, xs_1_1, x, line2, ys_1, ys_1_1, y, e_23_1, e_24_1, sheets, taken, name, i, report, head2, table, range;
-                                var e_24, _s, e_23, _t;
+                                var _a2, _q, sheet, model, toCell, cells, output, inputs, bases, _r, xs, ys, grid, xs_1, xs_1_1, x, line2, ys_1, ys_1_1, y, e_25_1, e_26_1, sheets, taken, name, i, report, head2, table, range;
+                                var e_26, _s, e_25, _t;
                                 return __generator(this, function (_u) {
                                     switch (_u.label) {
                                         case 0: return [4, readSheet(ctx)];
@@ -15158,7 +15255,7 @@ var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
                                             _u.label = 6;
                                         case 6:
                                             _u.trys.push([6, 11, 12, 13]);
-                                            ys_1 = (e_23 = void 0, __values(ys)), ys_1_1 = ys_1.next();
+                                            ys_1 = (e_25 = void 0, __values(ys)), ys_1_1 = ys_1.next();
                                             _u.label = 7;
                                         case 7:
                                             if (!!ys_1_1.done) return [3, 10];
@@ -15178,14 +15275,14 @@ var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
                                             return [3, 7];
                                         case 10: return [3, 13];
                                         case 11:
-                                            e_23_1 = _u.sent();
-                                            e_23 = { error: e_23_1 };
+                                            e_25_1 = _u.sent();
+                                            e_25 = { error: e_25_1 };
                                             return [3, 13];
                                         case 12:
                                             try {
                                                 if (ys_1_1 && !ys_1_1.done && (_t = ys_1.return)) _t.call(ys_1);
                                             }
-                                            finally { if (e_23) throw e_23.error; }
+                                            finally { if (e_25) throw e_25.error; }
                                             return [7];
                                         case 13:
                                             grid.push(line2);
@@ -15195,14 +15292,14 @@ var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
                                             return [3, 5];
                                         case 15: return [3, 18];
                                         case 16:
-                                            e_24_1 = _u.sent();
-                                            e_24 = { error: e_24_1 };
+                                            e_26_1 = _u.sent();
+                                            e_26 = { error: e_26_1 };
                                             return [3, 18];
                                         case 17:
                                             try {
                                                 if (xs_1_1 && !xs_1_1.done && (_s = xs_1.return)) _s.call(xs_1);
                                             }
-                                            finally { if (e_24) throw e_24.error; }
+                                            finally { if (e_26) throw e_26.error; }
                                             return [7];
                                         case 18: return [3, 21];
                                         case 19:
@@ -15277,7 +15374,7 @@ var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
                 switch (_q.label) {
                     case 0: return [4, excel(function (ctx) { return __async(null, null, function () {
                             var notes, _q, list, notes_1, notes_1_1, n;
-                            var e_25, _r;
+                            var e_27, _r;
                             return __generator(this, function (_s) {
                                 switch (_s.label) {
                                     case 0:
@@ -15292,14 +15389,14 @@ var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
                                                 list.append(el("li", "".concat(n.section, ": ").concat(n.text), { className: n.level === "warn" ? "bad" : "" }));
                                             }
                                         }
-                                        catch (e_25_1) { e_25 = { error: e_25_1 }; }
+                                        catch (e_27_1) { e_27 = { error: e_27_1 }; }
                                         finally {
                                             try {
                                                 if (notes_1_1 && !notes_1_1.done && (_r = notes_1.return)) _r.call(notes_1);
                                             }
-                                            finally { if (e_25) throw e_25.error; }
+                                            finally { if (e_27) throw e_27.error; }
                                         }
-                                        show(el("p", "Model commentary"), list, button("Write to a new sheet", function () { return writeReport(notes); }, "primary"));
+                                        show(el("p", "Model commentary"), list, button("Write to a new sheet", function () { return run("Write commentary", function () { return writeReport(notes); }); }, "primary"));
                                         return [2];
                                 }
                             });
@@ -15395,12 +15492,12 @@ var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
             wrap.append(el("input", "", { id: "f_".concat(key), placeholder: "Example: ".concat(example), style: "width:100%;min-height:36px" }));
             return wrap;
         });
-        show.apply(void 0, __spreadArray(__spreadArray([el("p", tool.label)], __read(inputs), false), [button(tool.run ? "Apply" : "Preview formulas", function () { return runTool(tool); }, "primary")], false));
+        show.apply(void 0, __spreadArray(__spreadArray([el("p", tool.label)], __read(inputs), false), [button(tool.run ? "Apply" : "Preview formulas", function () { return run(tool.label, function () { return runTool(tool); }); }, "primary")], false));
     }
     function runTool(tool) {
         return __async(this, null, function () {
             var values, _q, _r, _s, key;
-            var e_26, _t;
+            var e_28, _t;
             return __generator(this, function (_u) {
                 switch (_u.label) {
                     case 0:
@@ -15411,12 +15508,12 @@ var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
                                 values[key] = $("f_".concat(key)).value;
                             }
                         }
-                        catch (e_26_1) { e_26 = { error: e_26_1 }; }
+                        catch (e_28_1) { e_28 = { error: e_28_1 }; }
                         finally {
                             try {
                                 if (_r && !_r.done && (_t = _q.return)) _t.call(_q);
                             }
-                            finally { if (e_26) throw e_26.error; }
+                            finally { if (e_28) throw e_28.error; }
                         }
                         if (tool.fields.some(function (_q) {
                             var _r = __read(_q, 1), key = _r[0];
@@ -15464,7 +15561,9 @@ var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
                                                 list.append(el("li", "and ".concat(cells.length - 12, " more")));
                                             filled = cells.filter(function (c) { return at(model.grid.formulas, c.r, c.c) !== ""; }).length;
                                             note2 = filled ? el("p", "This replaces ".concat(filled, " filled cell").concat(filled > 1 ? "s" : "", "."), { className: "bad" }) : "";
-                                            show(el("p", tool.label), list, note2, button("Apply", function () { return write(name, cells); }, "primary"), " ", button("Cancel", function () { return show(); }));
+                                            if (note2)
+                                                note2.setAttribute("data-note", "");
+                                            show(el("p", tool.label), list, note2, button("Apply", function () { return run("Apply", function () { return write(name, cells); }); }, "primary"), " ", button("Cancel", function () { return show(); }));
                                             return [2];
                                     }
                                 });
@@ -15498,34 +15597,41 @@ var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
             toolForm(id);
     };
     document.querySelectorAll("[data-build]").forEach(function (b) {
-        b.onclick = function () { return build(b.dataset.build); };
+        b.onclick = function () { return run(b.textContent, function () { return build(b.dataset.build); }); };
     });
     document.querySelectorAll("#examples button").forEach(function (b) {
         b.onclick = function () {
             $("cmd").value = b.textContent;
-            preview();
+            doPreview();
         };
     });
-    $("preview").onclick = preview;
-    $("check").onclick = check;
-    $("undo").onclick = undo;
+    $("preview").onclick = doPreview;
+    $("check").onclick = function () { return run("Check the sheet", check); };
+    $("undo").onclick = function () { return run("Undo last change", undo); };
     $("sens").onclick = sensitivityForm;
-    $("analyse").onclick = analyse;
-    $("colour").onclick = applyColours;
-    $("explain").onclick = explain;
-    $("load").onclick = loadCompany;
-    $("screener").onclick = loadScreener;
-    $("refresh").onclick = refreshData;
+    $("analyse").onclick = function () { return run("Analyse whole model", analyse); };
+    $("colour").onclick = function () { return run("Apply colour standard", applyColours); };
+    $("explain").onclick = function () { return run("Explain selected cell", explain); };
+    $("load").onclick = function () { return run("Build company model", loadCompany); };
+    $("symbol").oninput = suggest;
+    $("screener").onclick = function () { return run("Screener export", loadScreener); };
+    $("refresh").onclick = function () { return run("Refresh price and macro data", refreshData); };
     $("cmd").onkeydown = function (e) {
         if (e.key === "Enter" && !e.shiftKey) {
             e.preventDefault();
-            preview();
+            doPreview();
         }
     };
     var _a;
     (_a = window.Office) == null ? void 0 : _a.onReady(function () {
         var _a2, _b;
         refreshNudges();
-        (_b = (_a2 = window.Office.context.document) == null ? void 0 : _a2.addHandlerAsync) == null ? void 0 : _b.call(_a2, window.Office.EventType.DocumentSelectionChanged, refreshNudges);
+        (_b = (_a2 = window.Office.context.document) == null ? void 0 : _a2.addHandlerAsync) == null ? void 0 : _b.call(_a2, window.Office.EventType.DocumentSelectionChanged, function () {
+            clearTimeout(nudgeTimer);
+            nudgeTimer = setTimeout(function () {
+                if (!running)
+                    refreshNudges();
+            }, 800);
+        });
     });
 })();
