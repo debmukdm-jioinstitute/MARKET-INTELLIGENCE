@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { cleanSymbol, companyModel, companySheets } from "../public/excel/data.js";
+import { cleanSymbol, companyModel, companySheets, screenerCompany } from "../public/excel/data.js";
 import { parse } from "acorn";
 import { describe, expect, it } from "vitest";
 import { bundle, OUTPUT } from "./build-excel-addin.mjs";
@@ -286,6 +286,33 @@ describe("company data from Market Intelligence", () => {
     expect(names.filter((n) => n.startsWith("="))).toEqual([]);
     expect(cleanSymbol(" reliance ")).toBe("RELIANCE");
     expect(cleanSymbol("a/b?c=1")).toBeNull();
+  });
+});
+
+describe("ten year history from a Screener export", () => {
+  const years = Array.from({ length: 10 }, (_, i) => 2017 + i);
+  // Excel date serial for 31 March of each year.
+  const dates = ["Report Date", ...years.map((y) => Date.UTC(y, 2, 31) / 86400000 + 25569)];
+  const line = (label, fn) => [label, ...years.map((_, i) => fn(i))];
+  const data = [
+    ["COMPANY NAME", "Test Limited"], ["Face Value", 10], ["Current Price", 500],
+    ["PROFIT & LOSS"], dates, line("Sales", (i) => 1000 * 1.1 ** i), line("Raw Material Cost", (i) => 500 * 1.1 ** i), line("Depreciation", () => 40), line("Interest", () => 20), line("Tax", () => 50), line("Net profit", () => 150), line("Dividend Amount", () => 30),
+    ["BALANCE SHEET"], dates, line("Equity Share Capital", () => 100), line("Reserves", (i) => 800 + 100 * i), line("Borrowings", () => 300), line("Total", (i) => 1500 + 100 * i), line("Net Block", (i) => 700 + 20 * i), line("Inventory", () => 100), line("Receivables", () => 120), line("Cash & Bank", () => 90),
+    ["CASH FLOW:"], dates, line("Cash from Operating Activity", () => 200),
+  ];
+  it("reads ten years and builds a balanced model from averages", () => {
+    const { fin, quote } = screenerCompany(data);
+    expect(fin.annuals.map((y) => y.key)).toEqual(years.map((y) => `FY${y}`));
+    const model = companyModel(fin, quote, null, "MI Model Feed");
+    const sheets = computed(buildTemplates(model.kind, ["MI Model Feed"], model).concat(model.sheets));
+    const three = sheets.find((s) => s.name === "Three Statements");
+    for (const v of three.values.find((r) => r[0] === "Balance check").slice(1)) expect(Math.abs(v)).toBeLessThan(0.001);
+    const feed = sheets.find((s) => s.name === "MI Model Feed").values;
+    expect(feed.find((r) => r[0] === "Sales volume growth")[1]).toBeCloseTo(0.1, 3);
+    expect(companySheets(fin, quote, null)[0].rows[0].cells).toHaveLength(11);
+  });
+  it("refuses a sheet that is not an export", () => {
+    expect(() => screenerCompany([["hello", 1]])).toThrow("Screener export");
   });
 });
 

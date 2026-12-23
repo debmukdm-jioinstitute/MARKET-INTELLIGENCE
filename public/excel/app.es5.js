@@ -11904,7 +11904,7 @@ var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
             "use strict";
             var $2 = require_export();
             $2({ target: "Number", stat: true }, {
-                isNaN: function isNaN(number) {
+                isNaN: function isNaN2(number) {
                     return number !== number;
                 }
             });
@@ -13929,7 +13929,100 @@ var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
                 return line(__spreadArray([label], __read(ratios.map(function (r) { return num2(r[k]); })), false));
             })), false) });
         sheets.push(marketSheet(fin.symbol, quote, macro));
-        return sheets;
+        return sheets.filter(function (s) { return s.rows[0].cells.length > 1; });
+    }
+    var excelDate = function (v) { return typeof v === "number" ? new Date(Math.round((v - 25569) * 864e5)) : new Date(v); };
+    function screenerCompany(values) {
+        var labels = values.map(function (r) { return String(r[0]).trim().toLowerCase(); });
+        var find2 = function (label, from) {
+            if (from === void 0) { from = 0; }
+            return labels.indexOf(label.toLowerCase(), from);
+        };
+        var cell = function (label) {
+            var _a2;
+            return (_a2 = values[find2(label)]) == null ? void 0 : _a2[1];
+        };
+        var section = function (title) {
+            var at = labels.findIndex(function (l) { return l.startsWith(title); });
+            var dates = at < 0 ? -1 : find2("Report Date", at);
+            if (dates < 0)
+                throw new Error("This does not look like a Screener export. The Data Sheet tab is incomplete.");
+            var columns = values[dates].slice(1).map(function (v, i) { return ({ v: v, i: i + 1 }); }).filter(function (c) { return c.v !== "" && !isNaN(excelDate(c.v)); });
+            var years = columns.map(function (c) {
+                var date = excelDate(c.v);
+                var fy = date.getUTCFullYear() + (date.getUTCMonth() > 2 ? 1 : 0);
+                return { key: "FY".concat(fy), label: "FY".concat(fy), i: c.i };
+            });
+            var get = function (label, year) {
+                var _a2;
+                var at2 = find2(label, dates);
+                var i = (_a2 = years.find(function (y) { return y.key === year.key; })) == null ? void 0 : _a2.i;
+                return at2 < 0 || i === void 0 ? 0 : Number(values[at2][i]) || 0;
+            };
+            return { years: years, get: get };
+        };
+        var pl = section("profit & loss");
+        var bs = section("balance sheet");
+        var cf = section("cash flow");
+        if (!pl.years.length)
+            throw new Error("No yearly figures found in the Data Sheet tab.");
+        var annuals = pl.years.map(function (_q) {
+            var key = _q.key, label = _q.label;
+            return ({ key: key, label: label });
+        });
+        var row3 = function (tag, label, fn) { return ({ tag: tag, label: label, kind: "item", values: Object.fromEntries(annuals.map(function (y) { return [y.key, fn(y)]; })) }); };
+        var P = function (l) { return function (y) { return pl.get(l, y); }; };
+        var B = function (l) { return function (y) { return bs.get(l, y); }; };
+        var materials = function (y) { return pl.get("Raw Material Cost", y) - pl.get("Change in Inventory", y); };
+        var expenses = function (y) { return materials(y) + ["Power and Fuel", "Other Mfr. Exp", "Employee Cost", "Selling and admin", "Other Expenses", "Depreciation", "Interest"].reduce(function (sum, l) { return sum + pl.get(l, y); }, 0); };
+        var netBlock = function (y) { return bs.get("Net Block", y) + bs.get("Capital Work in Progress", y); };
+        var capex = function (y) {
+            var i = annuals.findIndex(function (a) { return a.key === y.key; });
+            return i ? Math.max(0, netBlock(y) - netBlock(annuals[i - 1]) + pl.get("Depreciation", y)) : 0;
+        };
+        var face = Number(cell("Face Value")) || 0;
+        var price = Number(cell("Current Price")) || 0;
+        var name = String(cell("COMPANY NAME") || "Company");
+        return {
+            quote: price ? { points: [{ date: "Screener export", value: price }] } : null,
+            fin: {
+                symbol: cleanSymbol(name.split(" ")[0]) || "COMPANY",
+                companyName: name,
+                layout: "general",
+                annuals: annuals,
+                quarters: [],
+                pl: { annuals: [
+                        row3("RevenueFromOperations", "Sales", P("Sales")),
+                        row3("CostOfMaterialsConsumed", "Material cost", materials),
+                        row3("Expenses", "Total expenses", expenses),
+                        row3("OtherIncome", "Other income", P("Other Income")),
+                        row3("DepreciationDepletionAndAmortisationExpense", "Depreciation", P("Depreciation")),
+                        row3("FinanceCosts", "Interest", P("Interest")),
+                        row3("ProfitBeforeTax", "Profit before tax", P("Profit before tax")),
+                        row3("TaxExpense", "Tax", P("Tax")),
+                        row3("ProfitLossForPeriod", "Net profit", P("Net profit")),
+                        row3("PaidUpValueOfEquityShareCapital", "Equity share capital", B("Equity Share Capital")),
+                        row3("FaceValueOfEquityShareCapital", "Face value (rupees)", function () { return face; })
+                    ], quarters: [] },
+                bs: { annuals: [
+                        row3("EquityShareCapital", "Equity share capital", B("Equity Share Capital")),
+                        row3("Equity", "Total equity", function (y) { return bs.get("Equity Share Capital", y) + bs.get("Reserves", y); }),
+                        row3("BorrowingsNoncurrent", "Borrowings", B("Borrowings")),
+                        row3("Assets", "Total assets", B("Total")),
+                        row3("PropertyPlantAndEquipment", "Net block and work in progress", netBlock),
+                        row3("Inventories", "Inventory", B("Inventory")),
+                        row3("TradeReceivablesCurrent", "Receivables", B("Receivables")),
+                        row3("CashAndCashEquivalents", "Cash and bank", B("Cash & Bank"))
+                    ], quarters: [] },
+                cf: { annuals: [
+                        row3("CashFlowsFromUsedInOperatingActivities", "Cash from operating activity", function (y) { return cf.get("Cash from Operating Activity", y); }),
+                        row3("CashFlowsFromUsedInInvestingActivities", "Cash from investing activity", function (y) { return cf.get("Cash from Investing Activity", y); }),
+                        row3("CashFlowsFromUsedInFinancingActivities", "Cash from financing activity", function (y) { return cf.get("Cash from Financing Activity", y); }),
+                        row3("PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities", "Capital expenditure (derived)", capex),
+                        row3("DividendsPaidClassifiedAsFinancingActivities", "Dividends", P("Dividend Amount"))
+                    ], quarters: [] }
+            }
+        };
     }
     var reader = function (fin) { return function (statement, tag, column) {
         var _a2, _b;
@@ -13995,13 +14088,12 @@ var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
     }
     function companyModel(fin, quote, macro, feedName) {
         var e_11, _q;
-        var _a2, _b;
+        var _a2, _b, _c;
         var get = reader(fin);
         var years = fin.annuals.slice(-3);
         if (!years.length)
             throw new Error("No annual statements found for ".concat(fin.symbol, "."));
         var last = years[years.length - 1];
-        var prev = years[years.length - 2];
         var price = (_a2 = lastPrice(quote)) == null ? void 0 : _a2.value;
         var rf = (_b = metrics(macro).find(function (m) { return m.id === "gsec10y_live"; })) == null ? void 0 : _b.value;
         var links = {};
@@ -14062,25 +14154,32 @@ var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
         feed.push(note("Companies do not report units, so units equals revenue and the price for each unit is 1."));
         feed.push(note("Other income and exceptional items are left out, so model profit differs from reported profit."));
         feed.push({ cells: ["Starting assumptions from the latest year"], style: "section" });
-        var now = figures[figures.length - 1];
-        var was = figures[figures.length - 2];
-        var opening = was != null ? was : now;
-        var capex = Math.abs(get("cf", "PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities", last));
-        var dividends = Math.abs(get("cf", "DividendsPaidClassifiedAsFinancingActivities", last));
-        var pbt = now.h_rev - now.h_cogs - now.h_opex - now.h_dep - now.h_int;
-        single("volg", "Sales volume growth", prev ? div(now.h_rev, was.h_rev) - 1 : 0, "percent");
+        var all = fin.annuals.map(function (y) { return yearFigures(get, y); });
+        var long = all.length > 3;
+        var average = function (fn) {
+            var picked = long ? all.map(function (_, i) { return i; }).slice(1) : [all.length - 1];
+            return round(picked.reduce(function (sum, i) {
+                var _a3;
+                return sum + fn(all[i], (_a3 = all[i - 1]) != null ? _a3 : all[i], fin.annuals[i]);
+            }, 0) / picked.length);
+        };
+        var now = all[all.length - 1];
+        var opening = (_c = all[all.length - 2]) != null ? _c : now;
+        var growth = all.length < 2 || !all[0].h_rev ? 0 : __pow(now.h_rev / all[0].h_rev, 1 / (all.length - 1)) - 1;
+        var pbt = function (f) { return f.h_rev - f.h_cogs - f.h_opex - f.h_dep - f.h_int; };
+        single("volg", "Sales volume growth", growth, "percent");
         single("priceg", "Selling price growth", 0, "percent");
-        single("cogsPct", "Cost of goods sold as share of revenue", div(now.h_cogs, now.h_rev), "percent");
-        single("opexPct", "Operating expenses as share of revenue", div(now.h_opex, now.h_rev), "percent");
-        single("taxRate", "Tax rate", Math.max(0, div(now.h_tax, pbt)), "percent");
-        single("recDays", "Receivable days", div(now.h_rec * 365, now.h_rev));
-        single("invDays", "Inventory days", div(now.h_inv * 365, now.h_cogs));
-        single("payDays", "Payable days", div(now.h_pay * 365, now.h_cogs));
-        single("capexPct", "Capital expenditure as share of revenue", div(capex, now.h_rev), "percent");
-        single("depPct", "Depreciation rate", div(now.h_dep, opening.h_ppe), "percent");
-        single("intRate", "Interest rate on debt", div(now.h_int, opening.h_debt), "percent");
+        single("cogsPct", "Cost of goods sold as share of revenue", average(function (f) { return div(f.h_cogs, f.h_rev); }), "percent");
+        single("opexPct", "Operating expenses as share of revenue", average(function (f) { return div(f.h_opex, f.h_rev); }), "percent");
+        single("taxRate", "Tax rate", Math.max(0, average(function (f) { return div(f.h_tax, pbt(f)); })), "percent");
+        single("recDays", "Receivable days", average(function (f) { return div(f.h_rec * 365, f.h_rev); }));
+        single("invDays", "Inventory days", average(function (f) { return div(f.h_inv * 365, f.h_cogs); }));
+        single("payDays", "Payable days", average(function (f) { return div(f.h_pay * 365, f.h_cogs); }));
+        single("capexPct", "Capital expenditure as share of revenue", average(function (f, _, y) { return div(Math.abs(get("cf", "PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities", y)), f.h_rev); }), "percent");
+        single("depPct", "Depreciation rate", average(function (f, p) { return div(f.h_dep, p.h_ppe); }), "percent");
+        single("intRate", "Interest rate on debt", average(function (f, p) { return div(f.h_int, p.h_debt); }), "percent");
         single("repay", "Debt repayment amount", 0);
-        single("payout", "Dividend payout ratio", Math.max(0, div(dividends, get("pl", "ProfitLossForPeriod", last))), "percent");
+        single("payout", "Dividend payout ratio", Math.max(0, average(function (_, __, y) { return div(Math.abs(get("cf", "DividendsPaidClassifiedAsFinancingActivities", y)), get("pl", "ProfitLossForPeriod", y)); })), "percent");
         single("rf", "Risk free rate", rf === void 0 ? void 0 : rf / 100, "percent");
         single("kd", "Pre tax cost of debt", div(now.h_int, opening.h_debt) || void 0, "percent");
         var shares = div(get("pl", "PaidUpValueOfEquityShareCapital", last), get("pl", "FaceValueOfEquityShareCapital", last));
@@ -14746,7 +14845,7 @@ var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
     };
     function loadCompany() {
         return __async(this, null, function () {
-            var symbol, company, e_21, fin, quote, macro;
+            var symbol, company, e_21;
             return __generator(this, function (_q) {
                 switch (_q.label) {
                     case 0:
@@ -14764,44 +14863,103 @@ var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
                     case 3:
                         e_21 = _q.sent();
                         return [2, say(e_21.message, "bad")];
-                    case 4:
-                        fin = company.fin, quote = company.quote, macro = company.macro;
-                        return [4, excel(function (ctx) { return __async(null, null, function () {
-                                var sheets, taken, free, model, raw, made, first;
-                                return __generator(this, function (_q) {
-                                    switch (_q.label) {
-                                        case 0:
-                                            sheets = ctx.workbook.worksheets;
-                                            sheets.load("items/name");
-                                            return [4, ctx.sync()];
-                                        case 1:
-                                            _q.sent();
-                                            taken = sheets.items.map(function (s) { return s.name; });
-                                            free = function (base) {
-                                                var name = base;
-                                                for (var i = 2; taken.some(function (t) { return t.toLowerCase() === name.toLowerCase(); }); i++)
-                                                    name = "".concat(base, " ").concat(i);
-                                                taken.push(name);
-                                                return name;
-                                            };
-                                            model = companyModel(fin, quote, macro, free("MI Model Feed"));
-                                            raw = companySheets(fin, quote, macro).map(function (s) { return __spreadProps(__spreadValues({}, s), { name: free(s.name) }); });
-                                            made = buildTemplates(model.kind, taken, __spreadProps(__spreadValues({}, model), { company: "".concat(fin.companyName, " (").concat(fin.symbol, ")") }));
-                                            first = writeSheets(ctx, made.concat(model.sheets, raw));
-                                            first.activate();
-                                            return [4, ctx.sync()];
-                                        case 2:
-                                            _q.sent();
-                                            say("Added ".concat(made.length + model.sheets.length + raw.length, " sheets for ").concat(fin.companyName, ". Model inputs link to the MI Model Feed sheet. Check the yellow assumptions before using any value."));
-                                            return [2];
-                                    }
-                                });
-                            }); })];
+                    case 4: return [4, addCompany(company)];
                     case 5:
                         _q.sent();
-                        return [4, refreshNudges()];
-                    case 6:
+                        return [2];
+                }
+            });
+        });
+    }
+    function loadScreener() {
+        return __async(this, null, function () {
+            var values, company, macro;
+            return __generator(this, function (_q) {
+                switch (_q.label) {
+                    case 0: return [4, excel(function (ctx) { return __async(null, null, function () {
+                            var sheets, tab, used;
+                            return __generator(this, function (_q) {
+                                switch (_q.label) {
+                                    case 0:
+                                        sheets = ctx.workbook.worksheets;
+                                        sheets.load("items/name");
+                                        return [4, ctx.sync()];
+                                    case 1:
+                                        _q.sent();
+                                        tab = sheets.items.find(function (s) { return s.name.trim().toLowerCase() === "data sheet"; });
+                                        if (!tab)
+                                            return [2, say('Open the file you exported from Screener, copy its "Data Sheet" tab into this workbook, then press the button again.', "bad")];
+                                        used = usedRange(sheets.getItem(tab.name)).load("values");
+                                        return [4, ctx.sync()];
+                                    case 2:
+                                        _q.sent();
+                                        values = used.values;
+                                        return [2];
+                                }
+                            });
+                        }); })];
+                    case 1:
                         _q.sent();
+                        if (!values)
+                            return [2];
+                        try {
+                            company = screenerCompany(values);
+                        }
+                        catch (e) {
+                            return [2, say(e.message, "bad")];
+                        }
+                        return [4, fetchMarket(company.fin.symbol)];
+                    case 2:
+                        macro = (_q.sent()).macro;
+                        return [4, addCompany(__spreadProps(__spreadValues({}, company), { macro: macro }))];
+                    case 3:
+                        _q.sent();
+                        return [2];
+                }
+            });
+        });
+    }
+    function addCompany(_0) {
+        return __async(this, arguments, function (_q) {
+            var fin = _q.fin, quote = _q.quote, macro = _q.macro;
+            return __generator(this, function (_r) {
+                switch (_r.label) {
+                    case 0: return [4, excel(function (ctx) { return __async(null, null, function () {
+                            var sheets, taken, free, model, raw, made, first;
+                            return __generator(this, function (_q) {
+                                switch (_q.label) {
+                                    case 0:
+                                        sheets = ctx.workbook.worksheets;
+                                        sheets.load("items/name");
+                                        return [4, ctx.sync()];
+                                    case 1:
+                                        _q.sent();
+                                        taken = sheets.items.map(function (s) { return s.name; });
+                                        free = function (base) {
+                                            var name = base;
+                                            for (var i = 2; taken.some(function (t) { return t.toLowerCase() === name.toLowerCase(); }); i++)
+                                                name = "".concat(base, " ").concat(i);
+                                            taken.push(name);
+                                            return name;
+                                        };
+                                        model = companyModel(fin, quote, macro, free("MI Model Feed"));
+                                        raw = companySheets(fin, quote, macro).map(function (s) { return __spreadProps(__spreadValues({}, s), { name: free(s.name) }); });
+                                        made = buildTemplates(model.kind, taken, __spreadProps(__spreadValues({}, model), { company: "".concat(fin.companyName, " (").concat(fin.symbol, ")") }));
+                                        first = writeSheets(ctx, made.concat(model.sheets, raw));
+                                        first.activate();
+                                        return [4, ctx.sync()];
+                                    case 2:
+                                        _q.sent();
+                                        say("Added ".concat(made.length + model.sheets.length + raw.length, " sheets for ").concat(fin.companyName, ". Model inputs link to the MI Model Feed sheet. Check the yellow assumptions before using any value."));
+                                        return [2];
+                                }
+                            });
+                        }); })];
+                    case 1:
+                        _r.sent();
+                        return [4, refreshNudges()];
+                    case 2:
+                        _r.sent();
                         return [2];
                 }
             });
@@ -15352,6 +15510,7 @@ var __spreadArray = (this && this.__spreadArray) || function (to, from, pack) {
     $("colour").onclick = applyColours;
     $("explain").onclick = explain;
     $("load").onclick = loadCompany;
+    $("screener").onclick = loadScreener;
     $("refresh").onclick = refreshData;
     $("cmd").onkeydown = function (e) {
         if (e.key === "Enter" && !e.shiftKey) {

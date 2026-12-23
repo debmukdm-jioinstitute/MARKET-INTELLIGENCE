@@ -79,7 +79,77 @@ export function companySheets(fin, quote, macro) {
   const RATIOS = [["opmPct", "Operating margin (%)"], ["npmPct", "Net profit margin (%)"], ["roePct", "Return on equity (%)"], ["rocePct", "Return on capital employed (%)"], ["debtToEquity", "Debt to equity"], ["currentRatio", "Current ratio"], ["interestCoverage", "Interest cover"], ["cfoToNetProfit", "Operating cash flow to net profit"]];
   sheets.push({ name: "MI Ratios", rows: [head(title("ratios"), ...ratios.map((r) => text(r.periodLabel))), ...RATIOS.map(([k, label]) => line([label, ...ratios.map((r) => num(r[k]))]))] });
   sheets.push(marketSheet(fin.symbol, quote, macro));
-  return sheets;
+  // Sheets with no columns of figures (an export has no quarters or ratios here) are left out.
+  return sheets.filter((s) => s.rows[0].cells.length > 1);
+}
+
+const excelDate = (v) => (typeof v === "number" ? new Date(Math.round((v - 25569) * 86400000)) : new Date(v));
+
+/** Reads the "Data Sheet" tab of a file the user exported from Screener into the same shape as the Market Intelligence feed. */
+export function screenerCompany(values) {
+  const labels = values.map((r) => String(r[0]).trim().toLowerCase());
+  const find = (label, from = 0) => labels.indexOf(label.toLowerCase(), from);
+  const cell = (label) => values[find(label)]?.[1];
+  const section = (title) => {
+    const at = labels.findIndex((l) => l.startsWith(title));
+    const dates = at < 0 ? -1 : find("Report Date", at);
+    if (dates < 0) throw new Error("This does not look like a Screener export. The Data Sheet tab is incomplete.");
+    const columns = values[dates].slice(1).map((v, i) => ({ v, i: i + 1 })).filter((c) => c.v !== "" && !isNaN(excelDate(c.v)));
+    const years = columns.map((c) => {
+      const date = excelDate(c.v);
+      const fy = date.getUTCFullYear() + (date.getUTCMonth() > 2 ? 1 : 0);
+      return { key: `FY${fy}`, label: `FY${fy}`, i: c.i };
+    });
+    const get = (label, year) => {
+      const at2 = find(label, dates);
+      const i = years.find((y) => y.key === year.key)?.i;
+      return at2 < 0 || i === undefined ? 0 : Number(values[at2][i]) || 0;
+    };
+    return { years, get };
+  };
+  const pl = section("profit & loss");
+  const bs = section("balance sheet");
+  const cf = section("cash flow");
+  if (!pl.years.length) throw new Error("No yearly figures found in the Data Sheet tab.");
+  const annuals = pl.years.map(({ key, label }) => ({ key, label }));
+  const row = (tag, label, fn) => ({ tag, label, kind: "item", values: Object.fromEntries(annuals.map((y) => [y.key, fn(y)])) });
+  const P = (l) => (y) => pl.get(l, y);
+  const B = (l) => (y) => bs.get(l, y);
+  const materials = (y) => pl.get("Raw Material Cost", y) - pl.get("Change in Inventory", y);
+  const expenses = (y) => materials(y) + ["Power and Fuel", "Other Mfr. Exp", "Employee Cost", "Selling and admin", "Other Expenses", "Depreciation", "Interest"].reduce((sum, l) => sum + pl.get(l, y), 0);
+  const netBlock = (y) => bs.get("Net Block", y) + bs.get("Capital Work in Progress", y);
+  // The export has no capital expenditure line, so it is the change in fixed assets plus depreciation.
+  const capex = (y) => {
+    const i = annuals.findIndex((a) => a.key === y.key);
+    return i ? Math.max(0, netBlock(y) - netBlock(annuals[i - 1]) + pl.get("Depreciation", y)) : 0;
+  };
+  const face = Number(cell("Face Value")) || 0;
+  const price = Number(cell("Current Price")) || 0;
+  const name = String(cell("COMPANY NAME") || "Company");
+  return {
+    quote: price ? { points: [{ date: "Screener export", value: price }] } : null,
+    fin: {
+      symbol: cleanSymbol(name.split(" ")[0]) || "COMPANY", companyName: name, layout: "general", annuals, quarters: [],
+      pl: { annuals: [
+        row("RevenueFromOperations", "Sales", P("Sales")), row("CostOfMaterialsConsumed", "Material cost", materials), row("Expenses", "Total expenses", expenses),
+        row("OtherIncome", "Other income", P("Other Income")), row("DepreciationDepletionAndAmortisationExpense", "Depreciation", P("Depreciation")), row("FinanceCosts", "Interest", P("Interest")),
+        row("ProfitBeforeTax", "Profit before tax", P("Profit before tax")), row("TaxExpense", "Tax", P("Tax")), row("ProfitLossForPeriod", "Net profit", P("Net profit")),
+        row("PaidUpValueOfEquityShareCapital", "Equity share capital", B("Equity Share Capital")), row("FaceValueOfEquityShareCapital", "Face value (rupees)", () => face),
+      ], quarters: [] },
+      bs: { annuals: [
+        row("EquityShareCapital", "Equity share capital", B("Equity Share Capital")), row("Equity", "Total equity", (y) => bs.get("Equity Share Capital", y) + bs.get("Reserves", y)),
+        row("BorrowingsNoncurrent", "Borrowings", B("Borrowings")), row("Assets", "Total assets", B("Total")), row("PropertyPlantAndEquipment", "Net block and work in progress", netBlock),
+        row("Inventories", "Inventory", B("Inventory")), row("TradeReceivablesCurrent", "Receivables", B("Receivables")), row("CashAndCashEquivalents", "Cash and bank", B("Cash & Bank")),
+      ], quarters: [] },
+      cf: { annuals: [
+        row("CashFlowsFromUsedInOperatingActivities", "Cash from operating activity", (y) => cf.get("Cash from Operating Activity", y)),
+        row("CashFlowsFromUsedInInvestingActivities", "Cash from investing activity", (y) => cf.get("Cash from Investing Activity", y)),
+        row("CashFlowsFromUsedInFinancingActivities", "Cash from financing activity", (y) => cf.get("Cash from Financing Activity", y)),
+        row("PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities", "Capital expenditure (derived)", capex),
+        row("DividendsPaidClassifiedAsFinancingActivities", "Dividends", P("Dividend Amount")),
+      ], quarters: [] },
+    },
+  };
 }
 
 // Value of a statement tag for one year; missing tags count as zero.
@@ -122,7 +192,6 @@ export function companyModel(fin, quote, macro, feedName) {
   const years = fin.annuals.slice(-3);
   if (!years.length) throw new Error(`No annual statements found for ${fin.symbol}.`);
   const last = years[years.length - 1];
-  const prev = years[years.length - 2];
   const price = lastPrice(quote)?.value;
   const rf = metrics(macro).find((m) => m.id === "gsec10y_live")?.value;
   const links = {};
@@ -170,25 +239,30 @@ export function companyModel(fin, quote, macro, feedName) {
   feed.push(note("Companies do not report units, so units equals revenue and the price for each unit is 1."));
   feed.push(note("Other income and exceptional items are left out, so model profit differs from reported profit."));
   feed.push({ cells: ["Starting assumptions from the latest year"], style: "section" });
-  const now = figures[figures.length - 1];
-  const was = figures[figures.length - 2];
-  const opening = was ?? now;
-  const capex = Math.abs(get("cf", "PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities", last));
-  const dividends = Math.abs(get("cf", "DividendsPaidClassifiedAsFinancingActivities", last));
-  const pbt = now.h_rev - now.h_cogs - now.h_opex - now.h_dep - now.h_int;
-  single("volg", "Sales volume growth", prev ? div(now.h_rev, was.h_rev) - 1 : 0, "percent");
+  // With a long history the starting assumptions are averages; otherwise they are the latest year.
+  const all = fin.annuals.map((y) => yearFigures(get, y));
+  const long = all.length > 3;
+  const average = (fn) => {
+    const picked = long ? all.map((_, i) => i).slice(1) : [all.length - 1];
+    return round(picked.reduce((sum, i) => sum + fn(all[i], all[i - 1] ?? all[i], fin.annuals[i]), 0) / picked.length);
+  };
+  const now = all[all.length - 1];
+  const opening = all[all.length - 2] ?? now;
+  const growth = all.length < 2 || !all[0].h_rev ? 0 : (now.h_rev / all[0].h_rev) ** (1 / (all.length - 1)) - 1;
+  const pbt = (f) => f.h_rev - f.h_cogs - f.h_opex - f.h_dep - f.h_int;
+  single("volg", "Sales volume growth", growth, "percent");
   single("priceg", "Selling price growth", 0, "percent");
-  single("cogsPct", "Cost of goods sold as share of revenue", div(now.h_cogs, now.h_rev), "percent");
-  single("opexPct", "Operating expenses as share of revenue", div(now.h_opex, now.h_rev), "percent");
-  single("taxRate", "Tax rate", Math.max(0, div(now.h_tax, pbt)), "percent");
-  single("recDays", "Receivable days", div(now.h_rec * 365, now.h_rev));
-  single("invDays", "Inventory days", div(now.h_inv * 365, now.h_cogs));
-  single("payDays", "Payable days", div(now.h_pay * 365, now.h_cogs));
-  single("capexPct", "Capital expenditure as share of revenue", div(capex, now.h_rev), "percent");
-  single("depPct", "Depreciation rate", div(now.h_dep, opening.h_ppe), "percent");
-  single("intRate", "Interest rate on debt", div(now.h_int, opening.h_debt), "percent");
+  single("cogsPct", "Cost of goods sold as share of revenue", average((f) => div(f.h_cogs, f.h_rev)), "percent");
+  single("opexPct", "Operating expenses as share of revenue", average((f) => div(f.h_opex, f.h_rev)), "percent");
+  single("taxRate", "Tax rate", Math.max(0, average((f) => div(f.h_tax, pbt(f)))), "percent");
+  single("recDays", "Receivable days", average((f) => div(f.h_rec * 365, f.h_rev)));
+  single("invDays", "Inventory days", average((f) => div(f.h_inv * 365, f.h_cogs)));
+  single("payDays", "Payable days", average((f) => div(f.h_pay * 365, f.h_cogs)));
+  single("capexPct", "Capital expenditure as share of revenue", average((f, _, y) => div(Math.abs(get("cf", "PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities", y)), f.h_rev)), "percent");
+  single("depPct", "Depreciation rate", average((f, p) => div(f.h_dep, p.h_ppe)), "percent");
+  single("intRate", "Interest rate on debt", average((f, p) => div(f.h_int, p.h_debt)), "percent");
   single("repay", "Debt repayment amount", 0);
-  single("payout", "Dividend payout ratio", Math.max(0, div(dividends, get("pl", "ProfitLossForPeriod", last))), "percent");
+  single("payout", "Dividend payout ratio", Math.max(0, average((_, __, y) => div(Math.abs(get("cf", "DividendsPaidClassifiedAsFinancingActivities", y)), get("pl", "ProfitLossForPeriod", y)))), "percent");
   single("rf", "Risk free rate", rf === undefined ? undefined : rf / 100, "percent");
   single("kd", "Pre tax cost of debt", div(now.h_int, opening.h_debt) || undefined, "percent");
   // Paid up capital in crore divided by face value in rupees gives shares in crore.
