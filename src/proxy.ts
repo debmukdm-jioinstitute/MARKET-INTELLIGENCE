@@ -23,6 +23,7 @@ const PUBLIC = new Set([
   "/alpha-league",
   "/alpha-league/board",
   "/learn",
+  "/excel",
 ]);
 
 function parseSession(raw: string | undefined) {

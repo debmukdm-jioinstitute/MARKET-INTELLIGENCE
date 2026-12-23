@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Model Studio for Excel | Market Intelligence</title>
+<meta name="description" content="Free Excel add-in by Market Intelligence: linked three statement, discounted cash flow and leveraged buyout models, plain English formulas, checks and commentary.">
+<link rel="canonical" href="https://getmarketintelligence.in/excel">
+<link rel="icon" href="/excel/icon-32.png">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Google+Sans:wght@400;500;700&display=swap">
+<style>
+:root{--bg:#fff;--ink:#1f1f1f;--muted:#5f6368;--soft:#f8f9fa;--line:#dadce0;--blue:#1a73e8;--on:#fff;--band:#e8f0fe}
+@media (prefers-color-scheme:dark){:root{--bg:#202124;--ink:#e8eaed;--muted:#9aa0a6;--soft:#303134;--line:#3c4043;--blue:#8ab4f8;--on:#202124;--band:#303134}}
+*{box-sizing:border-box;font-family:"Google Sans",sans-serif}
+body{margin:0;background:var(--bg);color:var(--ink);line-height:1.55}
+main,header,footer{max-width:960px;margin:0 auto;padding:16px}
+header a{display:inline-flex;align-items:center;gap:8px;color:inherit;text-decoration:none;font-weight:700}
+h1{font-size:clamp(28px,6vw,44px);line-height:1.15;margin:16px 0 12px}
+h2{font-size:24px;margin:40px 0 12px}h3{font-size:16px;margin:0 0 6px}
+p{margin:0 0 12px}a{color:var(--blue)}
+.lead{font-size:18px;color:var(--muted);max-width:640px}
+.tabs{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+button,.btn{font-size:15px;min-height:44px;padding:10px 18px;border-radius:22px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer;text-decoration:none;display:inline-block}
+button[aria-selected="true"],.btn{background:var(--blue);border-color:var(--blue);color:var(--on)}
+.panel{background:var(--soft);border-radius:16px;padding:16px}
+.panel ol{padding-left:20px}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:12px}
+.grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(250px,1fr))}
+.card{border:1px solid var(--line);border-radius:16px;padding:16px}
+.card ul{margin:0;padding-left:18px}
+.swatch{display:inline-block;width:14px;height:14px;border-radius:3px;border:1px solid var(--line);margin-right:6px;vertical-align:-2px}
+footer{font-size:13px;color:var(--muted);margin-top:40px}
+[hidden]{display:none}
+</style>
+</head>
+<body>
+<header><a href="/"><img src="/excel/icon-32.png" alt="" width="32" height="32">Market Intelligence</a></header>
+<main>
+<h1>Model Studio for Excel</h1>
+<p class="lead">Build linked financial models inside your own workbook. Type what you want in plain English, check the formulas before they are written, and get commentary on the whole model. Your data stays in Excel.</p>
+
+<h2 id="download">Download and install</h2>
+<div class="tabs" role="tablist" aria-label="Your device">
+  <button role="tab" data-os="windows">Windows</button>
+  <button role="tab" data-os="mac">Mac</button>
+  <button role="tab" data-os="web">Excel on the web</button>
+  <button role="tab" data-os="ipad">iPad</button>
+</div>
+
+<section class="panel" data-panel="windows">
+  <h3>Windows: Excel 2016, 2019, 2021 and Microsoft 365</h3>
+  <p><a class="btn" href="/excel/install-windows.bat" download>Download Windows installer</a></p>
+  <ol>
+    <li>Close Excel.</li>
+    <li>Run the downloaded file. If Windows shows a blue warning, choose More info, then Run anyway.</li>
+    <li>Open Excel. On the Home tab choose Model Studio. If it is not there, open Insert, My Add-ins, Developer Add-ins.</li>
+  </ol>
+  <p>The installer saves one manifest file to your user folder and registers it for your account only. To remove it, run the same file with the word <b>remove</b> after its name. Excel 2013 and earlier are not supported.</p>
+</section>
+<section class="panel" data-panel="mac">
+  <h3>Mac: Excel 2016 or later</h3>
+  <ol>
+    <li>Close Excel.</li>
+    <li>Open the Terminal app, paste this and press Return.
+<pre>mkdir -p ~/Library/Containers/com.microsoft.Excel/Data/Documents/wef &amp;&amp; curl -fsSL https://getmarketintelligence.in/excel/manifest.xml -o ~/Library/Containers/com.microsoft.Excel/Data/Documents/wef/mi-model-studio.xml</pre></li>
+    <li>Open Excel. Choose Insert, My Add-ins, then Model Studio.</li>
+  </ol>
+  <p>To remove it, delete mi-model-studio.xml from that folder.</p>
+</section>
+<section class="panel" data-panel="web">
+  <h3>Excel on the web</h3>
+  <p><a class="btn" href="/excel/manifest.xml" download="mi-model-studio.xml">Download add-in file</a></p>
+  <ol>
+    <li>Open a workbook at office.com.</li>
+    <li>Choose Home, Add-ins, More add-ins, My add-ins, Upload My Add-in.</li>
+    <li>Pick the downloaded file. Model Studio appears on the Home tab.</li>
+  </ol>
+  <p>Some work accounts block uploads. Ask your Microsoft 365 administrator.</p>
+</section>
+<section class="panel" data-panel="ipad">
+  <h3>iPad</h3>
+  <p>An iPad cannot load an add-in file directly. Your Microsoft 365 administrator can deploy it to your account from the admin centre, under Integrated apps, using this file.</p>
+  <p><a class="btn" href="/excel/manifest.xml" download="mi-model-studio.xml">Download add-in file</a></p>
+  <p>Phones and Android tablets are not supported.</p>
+</section>
+
+<h2>Guide: your first model</h2>
+<div class="grid">
+  <div class="card"><h3>1. Build</h3><p>Press Complete model pack, or choose discounted cash flow, leveraged buyout or three statements. New sheets are added. Nothing is overwritten.</p></div>
+  <div class="card"><h3>2. Replace the figures</h3><p>Enter your company figures on Historicals. Adjust the yellow cells. The template figures are illustrations only.</p></div>
+  <div class="card"><h3>3. Say what you want</h3><p>Type "revenue grows 10%" or "receivables is 45 days of revenue". Preview, then Apply. If the request is unclear you get choices to pick from.</p></div>
+  <div class="card"><h3>4. Check and explain</h3><p>Check the sheet finds errors and typed numbers. Analyse whole model writes commentary. Explain selected cell reads a formula in words.</p></div>
+</div>
+
+<h2>What is inside</h2>
+<div class="grid">
+  <div class="card"><h3>Shared sheets</h3><ul><li>Cover and table of contents</li><li>Executive summary</li><li>Assumptions and drivers</li><li>Historical financials</li><li>Three statement model</li><li>Working capital schedule</li><li>Property, plant, equipment and depreciation schedule</li></ul></div>
+  <div class="card"><h3>Discounted cash flow</h3><ul><li>Unlevered free cash flow schedule</li><li>Weighted average cost of capital</li><li>Discounted cash flow valuation</li><li>Live sensitivity tables</li></ul></div>
+  <div class="card"><h3>Leveraged buyout</h3><ul><li>Sources and uses</li><li>Purchase price allocation</li><li>Debt and interest schedule with cash sweep</li><li>Returns analysis</li></ul></div>
+  <div class="card"><h3>On any sheet</h3><ul><li>Plain English to formulas</li><li>Checks with one click fixes and undo</li><li>Sensitivity analysis</li><li>Colour standard in one click</li></ul></div>
+</div>
+
+<h2>Excel functions it helps with</h2>
+<p>Choose a tool in the panel, or type its name. Fill in the boxes, preview the formula, then apply.</p>
+<div class="grid">
+  <div class="card"><h3>Lookup and logic</h3><ul><li>IF, IFERROR, CHOOSE</li><li>SUMIF, SUMIFS</li><li>VLOOKUP, HLOOKUP, XLOOKUP</li><li>Data validation drop down lists</li></ul></div>
+  <div class="card"><h3>Data handling</h3><ul><li>Sorting and filtering</li><li>Transpose, fill and join</li><li>Grouping rows</li><li>Data table, as a sensitivity table</li></ul></div>
+  <div class="card"><h3>Conditional formatting</h3><ul><li>Highlight cells rules</li><li>Data bars</li><li>Icon sets</li></ul></div>
+  <div class="card"><h3>Financial model steps</h3><ul><li>Input and linking sheets</li><li>Revenue and cost schedules</li><li>Gross profit and EBITDA margin</li><li>Depreciation schedule</li></ul></div>
+</div>
+<p>Older Excel versions lack some features. XLOOKUP is written as INDEX and MATCH there, and grouping, filtering or formatting tools say so if your version cannot run them.</p>
+
+<h2>Colour standard</h2>
+<div class="grid">
+  <div class="card"><h3>Text colours</h3><p><span class="swatch" style="background:#0000ff"></span>Blue: typed inputs<br><span class="swatch" style="background:#000"></span>Black: formulas on the same sheet<br><span class="swatch" style="background:#008000"></span>Green: links to other sheets<br><span class="swatch" style="background:#f00"></span>Red: links to other workbooks, and errors</p></div>
+  <div class="card"><h3>Cell fills</h3><p><span class="swatch" style="background:#fff2cc"></span>Yellow: key assumptions to adjust<br><span class="swatch" style="background:#ddebf7"></span>Light blue: totals and summary rows</p></div>
+</div>
+
+<h2>Know the limits</h2>
+<div class="card"><ul>
+  <li>Commentary follows fixed valuation rules. It is not a trained artificial intelligence and does not know your company or sector.</li>
+  <li>Plain English covers growth, share of another line, days, sums and arithmetic.</li>
+  <li>Templates use annual periods. They do not cover mergers, comparable companies, banks or insurers.</li>
+  <li>Check every formula and figure before using a model for a decision.</li>
+</ul></div>
+</main>
+<footer>Informational only, not investment, tax or legal advice. Market Intelligence, getmarketintelligence.in. Questions: Deb@getmarketintelligence.in</footer>
+<script>
+(function () {
+  var tabs = document.querySelectorAll("[data-os]");
+  function pick(os) {
+    Array.prototype.forEach.call(tabs, function (t) { t.setAttribute("aria-selected", String(t.getAttribute("data-os") === os)); });
+    Array.prototype.forEach.call(document.querySelectorAll("[data-panel]"), function (p) { p.hidden = p.getAttribute("data-panel") !== os; });
+  }
+  Array.prototype.forEach.call(tabs, function (t) { t.onclick = function () { pick(t.getAttribute("data-os")); }; });
+  var ua = navigator.userAgent;
+  // iPads report themselves as Macs, so touch support tells them apart.
+  pick(/iPad/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1) ? "ipad" : /Macintosh/.test(ua) ? "mac" : /Windows/.test(ua) ? "windows" : "web");
+})();
+</script>
+</body>
+</html>
