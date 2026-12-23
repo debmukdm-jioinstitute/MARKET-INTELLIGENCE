@@ -1,13 +1,13 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <OfficeApp xmlns="http://schemas.microsoft.com/office/appforoffice/1.1" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:bt="http://schemas.microsoft.com/office/officeappbasictypes/1.0" xmlns:ov="http://schemas.microsoft.com/office/taskpaneappversionoverrides" xsi:type="TaskPaneApp">
   <Id>cb1294b2-d4ae-4e1a-973a-f4fa0c8ed1d7</Id>
-  <Version>1.0.0.0</Version>
+  <Version>1.0.2.0</Version>
   <ProviderName>Market Intelligence</ProviderName>
   <DefaultLocale>en-US</DefaultLocale>
   <DisplayName DefaultValue="Market Intelligence Model Studio"/>
   <Description DefaultValue="Plain English to linked Excel formulas, with checks and sensitivity analysis."/>
-  <IconUrl DefaultValue="https://getmarketintelligence.in/excel/icon-32.png"/>
-  <HighResolutionIconUrl DefaultValue="https://getmarketintelligence.in/excel/icon-64.png"/>
+  <IconUrl DefaultValue="https://getmarketintelligence.in/excel/icon-32.png?v=2"/>
+  <HighResolutionIconUrl DefaultValue="https://getmarketintelligence.in/excel/icon-64.png?v=2"/>
   <SupportUrl DefaultValue="https://getmarketintelligence.in"/>
   <AppDomains><AppDomain>https://getmarketintelligence.in</AppDomain></AppDomains>
   <Hosts><Host Name="Workbook"/></Hosts>
@@ -18,6 +18,11 @@
     <Hosts>
       <Host xsi:type="Workbook">
         <DesktopFormFactor>
+          <GetStarted>
+            <Title resid="startTitle"/>
+            <Description resid="startText"/>
+            <LearnMoreUrl resid="guide"/>
+          </GetStarted>
           <ExtensionPoint xsi:type="PrimaryCommandSurface">
             <OfficeTab id="TabHome">
               <Group id="MiGroup">
@@ -37,16 +42,17 @@
     </Hosts>
     <Resources>
       <bt:Images>
-        <bt:Image id="i16" DefaultValue="https://getmarketintelligence.in/excel/icon-16.png"/>
-        <bt:Image id="i32" DefaultValue="https://getmarketintelligence.in/excel/icon-32.png"/>
-        <bt:Image id="i80" DefaultValue="https://getmarketintelligence.in/excel/icon-80.png"/>
+        <bt:Image id="i16" DefaultValue="https://getmarketintelligence.in/excel/icon-16.png?v=2"/>
+        <bt:Image id="i32" DefaultValue="https://getmarketintelligence.in/excel/icon-32.png?v=2"/>
+        <bt:Image id="i80" DefaultValue="https://getmarketintelligence.in/excel/icon-80.png?v=2"/>
       </bt:Images>
-      <bt:Urls><bt:Url id="pane" DefaultValue="https://getmarketintelligence.in/excel/taskpane.html"/></bt:Urls>
+      <bt:Urls><bt:Url id="pane" DefaultValue="https://getmarketintelligence.in/excel/taskpane.html"/><bt:Url id="guide" DefaultValue="https://getmarketintelligence.in/excel"/></bt:Urls>
       <bt:ShortStrings>
         <bt:String id="group" DefaultValue="Market Intelligence"/>
         <bt:String id="button" DefaultValue="Model Studio"/>
+        <bt:String id="startTitle" DefaultValue="Model Studio is ready"/>
       </bt:ShortStrings>
-      <bt:LongStrings><bt:String id="tip" DefaultValue="Build and check financial models in plain English."/></bt:LongStrings>
+      <bt:LongStrings><bt:String id="tip" DefaultValue="Build and check financial models in plain English."/><bt:String id="startText" DefaultValue="On the Home tab, choose Model Studio to open the panel."/></bt:LongStrings>
     </Resources>
   </VersionOverrides>
 </OfficeApp>
